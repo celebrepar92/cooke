@@ -386,6 +386,16 @@
   }
   .field > .mono-note { display: block; margin-top: 5px; }
 
+  /* ── DEMORAS DEL PUENTE (puenty.com.ar) ── */
+  .puente-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .puente-link {
+    font: 9px var(--mono); letter-spacing: .04em; color: var(--text-2);
+    text-decoration: none; border-bottom: 1px dotted var(--line); padding-bottom: 1px;
+  }
+  .puente-link:hover { color: var(--lime-soft); border-color: var(--lime-soft); }
+  .puente-nota { display: block; margin-top: 6px; white-space: pre-line; line-height: 1.7; }
+  .puente-nota.err { color: var(--red, #e07a7a); }
+
   /* ── FORM ── */
   .form-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; margin-bottom: 12px; }
   .form-grid.two { grid-template-columns: 1fr 1fr; }
@@ -784,6 +794,16 @@ const ENDPOINT_FUNC = '/.netlify/functions/deepseek'; // ruta canónica de la fu
 let proxyPath = ENDPOINT_PROXY; // se corrige sola si el rewrite no está en el deploy
 const ENDPOINT_DIRECTO = 'https://api.deepseek.com/chat/completions';
 const TZ = 'America/Argentina/Buenos_Aires';
+
+// puenty.com.ar (estado del puente San Roque González). Su API no manda CORS,
+// así que el navegador la consulta a través de la función Netlify /api/puente.
+const PUENTE_PROXY = '/api/puente';
+const PUENTE_FUNC = '/.netlify/functions/puente'; // ruta canónica de la función
+let puentePath = PUENTE_PROXY;                    // se corrige sola si falta el rewrite
+const PUENTE_RUTAS = {
+  PE: { nombre: 'Posadas → Encarnación' }, // en puenty es AR → PY
+  EP: { nombre: 'Encarnación → Posadas' }  // en puenty es PY → AR
+};
 
 // ── PROMPT: TRANSCRIPCIÓN ──
 const DEFAULT_PROMPT = `Rol: Sos un periodista experimentado especializado en redacción de notas periodísticas a partir de transcripciones de entrevistas.
@@ -2084,6 +2104,14 @@ function renderContent(id) {
       </div>
 
       <div class="field">
+        <div class="puente-row">
+          <button class="btn btn-sm" id="puenteBtn-${id}" onclick="traerDemorasPuente(${id})">↻ Traer demoras del puente</button>
+          <a class="puente-link" href="https://puenty.com.ar/san-roque-gonzalez" target="_blank" rel="noreferrer">ver puenty.com.ar</a>
+        </div>
+        <span class="mono-note puente-nota" id="puenteNota-${id}">Completa las demoras con los minutos más altos reportados hoy en cada lado del puente San Roque González.</span>
+      </div>
+
+      <div class="field">
         <label class="check">
           <input type="checkbox" id="efemerides-${id}" checked> Incluir al menos dos efemérides del día
         </label>
@@ -2443,6 +2471,121 @@ async function procesarTab(id, batch) {
   }
 }
 
+// ── DEMORAS DEL PUENTE (puenty.com.ar) ──
+// puenty publica el rango de espera de cada lado; acá tomamos el pico del día
+// (el minuto más alto de las últimas 24 h, filtrado al día de hoy en horario argentino).
+async function consultarPuente() {
+  let resp = await fetch(puentePath, { headers: { Accept: 'application/json' } });
+  if (resp.status === 404 && puentePath !== PUENTE_FUNC) {
+    const alt = await fetch(PUENTE_FUNC, { headers: { Accept: 'application/json' } });
+    if (alt.status !== 404) {
+      puentePath = PUENTE_FUNC;
+      return alt;
+    }
+  }
+  return resp;
+}
+
+function horaCorta(iso) {
+  try {
+    return new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch (e) {
+    return '';
+  }
+}
+
+function describirPico(d) {
+  if (!d || d.minutos == null) return 'sin datos hoy';
+  const detalle = [];
+  if (d.hora) detalle.push(d.hora);
+  if (d.origen === 'reportes') detalle.push('reportes');
+  else if (d.origen === 'google') detalle.push('Google');
+  return d.minutos + ' min' + (detalle.length ? ' (' + detalle.join(' · ') + ')' : '');
+}
+
+function describirAhora(d) {
+  if (!d) return 'sin dato';
+  if (d.etiqueta) return d.etiqueta;
+  if (d.ahora != null) return d.ahora + ' min';
+  return 'sin dato';
+}
+
+function textoPuente(datos) {
+  const rutas = (datos && datos.rutas) || {};
+  const lineas = [];
+  ['PE', 'EP'].forEach(k => {
+    const d = rutas[k];
+    if (!d) return;
+    const nombre = (PUENTE_RUTAS[k] && PUENTE_RUTAS[k].nombre) || d.nombre || k;
+    const pico = d.pico || d.picoReportes;
+    lineas.push('Pico de hoy · ' + nombre + ': ' + describirPico(pico) + ' · ahora ' + describirAhora(d));
+  });
+  if (!lineas.length) return 'Puenty no devolvió datos para hoy.';
+  const hora = datos && datos.consultado ? horaCorta(datos.consultado) : '';
+  lineas.push('Fuente: puenty.com.ar' + (hora ? ' · consultado ' + hora : ''));
+  return lineas.join('\n');
+}
+
+// Última carga de Puenty por pestaña: sirve para aclarar en el prompt que los
+// minutos cargados son el pico del día y no la demora de este momento.
+const puenteCargado = {};
+
+async function traerDemorasPuente(id) {
+  const btn = document.getElementById('puenteBtn-' + id);
+  const nota = document.getElementById('puenteNota-' + id);
+  const textoBoton = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Consultando puenty…'; }
+  if (nota) nota.classList.remove('err');
+  try {
+    const resp = await consultarPuente();
+    let datos = null;
+    try { datos = await resp.json(); } catch (e) { datos = null; }
+    if (!resp.ok || !datos || datos.ok === false) {
+      const err = datos && datos.error;
+      throw new Error(String((err && (err.message || err)) || ('HTTP ' + resp.status)));
+    }
+
+    const rutas = datos.rutas || {};
+    let cargados = 0;
+    const valores = {};
+    ['PE', 'EP'].forEach(k => {
+      const d = rutas[k];
+      if (!d) return;
+      const pico = d.pico || d.picoReportes;
+      const minutos = pico && pico.minutos != null ? pico.minutos : d.ahora;
+      if (minutos != null) {
+        setValor('tiempo' + k + '-' + id, minutos);
+        valores[k] = minutos;
+        cargados++;
+      }
+    });
+
+    const ahoraTxt = ['PE', 'EP']
+      .map(k => rutas[k])
+      .filter(Boolean)
+      .map(describirAhora)
+      .filter(t => t && t !== 'sin dato')
+      .join(' / ');
+    puenteCargado[id] = { valores: valores, ahora: ahoraTxt };
+
+    if (nota) nota.textContent = textoPuente(datos);
+    if (cargados) showToast('Demoras cargadas desde Puenty: minutos más altos de hoy en cada lado.');
+    else showToast('Puenty no tiene demoras reportadas hoy. Cargalas a mano.', true);
+    return datos;
+  } catch (e) {
+    delete puenteCargado[id];
+    console.error(e);
+    if (nota) {
+      nota.classList.add('err');
+      nota.textContent = 'No se pudo consultar puenty.com.ar (' + (e.message || 'error') + ').\nAbrilo a mano: puenty.com.ar/san-roque-gonzalez';
+    }
+    showToast('No se pudo traer las demoras del puente (¿sin conexión?).', true);
+    return null;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = textoBoton || '↻ Traer demoras del puente'; }
+  }
+}
+
 function armarContextoDiscurso(id) {
   const fecha = document.getElementById('fecha-' + id).value.trim();
   const temp = document.getElementById('temperatura-' + id).value.trim();
@@ -2461,6 +2604,15 @@ function armarContextoDiscurso(id) {
   lineas.push(`Transporte: ${normal ? 'funciona con normalidad' : (problemas || 'con problemas, sin detalle')}`);
   lineas.push(`Demora en el puente Posadas → Encarnación: ${pe || 'sin dato'}${pe ? ' minutos' : ''}`);
   lineas.push(`Demora en el puente Encarnación → Posadas: ${ep || 'sin dato'}${ep ? ' minutos' : ''}`);
+  // Si las demoras salieron de Puenty y no se tocaron a mano, aclaramos que son el pico del día.
+  const pc = puenteCargado[id];
+  if (pc && pc.ahora && Object.keys(pc.valores).length) {
+    const coincide = Object.keys(pc.valores).every(k => {
+      const el = document.getElementById('tiempo' + k + '-' + id);
+      return !!el && String(pc.valores[k]) === (el.value || '').trim();
+    });
+    if (coincide) lineas.push(`Fuente de las demoras: puenty.com.ar (minutos más altos de hoy; ahora ${pc.ahora})`);
+  }
   lineas.push(`Efemérides: ${efem ? 'incluir al menos dos efemérides importantes del día' : 'no incluir'}`);
   if (notas) lineas.push(`Notas adicionales: ${notas}`);
 

@@ -5,9 +5,10 @@
 [functions]
   node_bundler = "esbuild"
 
-# Proxy hacia la función que usa la env var DEEPSEEK.
-# La función se sirve en /.netlify/functions/deepseek; /api/* la reescribe.
-# La función NO declara `config.path`: dos dueños para la misma ruta terminan
+# Proxy hacia las funciones Netlify: /api/deepseek (clave DEEPSEEK) y
+# /api/puente (demoras del puente desde puenty.com.ar).
+# Las funciones se sirven en /.netlify/functions/<nombre>; /api/* las reescribe.
+# Ninguna función declara `config.path`: dos dueños para la misma ruta terminan
 # en 404 porque el rewrite apunta a un path que deja de existir.
 [[redirects]]
   from = "/api/*"
