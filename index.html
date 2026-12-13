@@ -11,6 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
     /* Paleta del favicon: verde eléctrico #00FF11 + negro, en versión plana */
@@ -379,9 +380,11 @@
   }
   .clima-preview { margin-top: 10px; }
   .clima-preview canvas {
-    display: block; width: 100%; max-width: 420px; height: auto;
-    border: 1px solid var(--line); border-radius: var(--r-sm); background: #000;
+    display: block; width: auto; height: auto;
+    max-width: 100%; max-height: 440px;
+    border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff;
   }
+  .field > .mono-note { display: block; margin-top: 5px; }
 
   /* ── FORM ── */
   .form-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; margin-bottom: 12px; }
@@ -1419,9 +1422,32 @@ function toggleTransporte(id) {
   if (normal && wrap) wrap.classList.toggle('hidden', normal.checked);
 }
 
-// ── IMAGEN DEL CLIMA (Posadas – Encarnación) ──
-// Se dibuja en canvas: sin librerías externas, tipografía IBM Plex de Google Fonts
-// y emojis representativos en lugar de imágenes.
+// ── IMAGEN DEL CLIMA (Frontera Activa) ──
+// Canvas sin librerías: tipografía Roboto (Google Fonts), emojis como íconos y el
+// logotipo de Frontera Activa sobre fondo blanco. Se exporta en varios formatos.
+const CLIMA_FORMATOS = [
+  { id: 'ig-cuadrado', nombre: 'Instagram 1:1', w: 1080, h: 1080 },
+  { id: 'ig-vertical', nombre: 'Instagram 4:5', w: 1080, h: 1350 },
+  { id: 'ig-story', nombre: 'Story 9:16', w: 1080, h: 1920 },
+  { id: 'horizontal', nombre: 'Horizontal 16:9', w: 1920, h: 1080 },
+  { id: 'horizontal-43', nombre: 'Horizontal 4:3', w: 1440, h: 1080 },
+  { id: 'vertical-34', nombre: 'Vertical 3:4', w: 1080, h: 1440 }
+];
+const CLIMA_FORMATO_DEF = 'ig-vertical';
+const CLIMA_FONDO_DEF = '#ffffff';
+const CLIMA_ACENTO_DEF = '#2890a8'; // azul del logotipo de Frontera Activa
+const CLIMA_CORAL = '#e86868';      // coral del logotipo (ACTIVA)
+const CLIMA_CORAL_TXT = '#c94646';  // coral oscurecido para texto legible sobre blanco
+// Paletas listas: siempre sobre el azul/coral del logotipo, con buen contraste.
+const CLIMA_PALETAS = [
+  { id: 'marca', nombre: 'Clásica · blanco + azul', fondo: '#ffffff', acento: '#2890a8' },
+  { id: 'crema', nombre: 'Cálida · crema + azul', fondo: '#f6f2ea', acento: '#1f7d93' },
+  { id: 'noche', nombre: 'Nocturna · azul profundo', fondo: '#0f3b45', acento: '#7fd3e0' },
+  { id: 'coral', nombre: 'Coral · blanco + coral', fondo: '#ffffff', acento: '#c94646' }
+];
+const CLIMA_LOGO_SRC = 'Logotipo-FronteraActiva-862x358-1.png';
+const CLIMA_LOGO_RATIO = 862 / 358;
+const CLIMA_EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Roboto", sans-serif';
 const CLIMA_CIUDADES = {
   P: { nombre: 'Posadas', lat: -27.3671, lon: -55.8961, tz: 'America/Argentina/Cordoba' },
   E: { nombre: 'Encarnación', lat: -27.3306, lon: -55.8667, tz: 'America/Asuncion' }
@@ -1524,11 +1550,26 @@ function refrescarClima(id) {
   if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
 }
 
-function fuentePlex(tam, peso) {
-  return (peso || 400) + ' ' + tam + 'px "IBM Plex Sans", system-ui, sans-serif';
+function fuenteTarjeta(tam, peso) {
+  return (peso || 400) + ' ' + tam + 'px "Roboto", system-ui, -apple-system, sans-serif';
 }
-function fuentePlexMono(tam, peso) {
-  return (peso || 400) + ' ' + tam + 'px "IBM Plex Mono", ui-monospace, monospace';
+
+// Carga (una sola vez) el logotipo de Frontera Activa para dibujarlo en la tarjeta.
+let climaLogoPromise = null;
+function cargarLogoClima() {
+  if (climaLogoPromise) return climaLogoPromise;
+  climaLogoPromise = new Promise(resolve => {
+    if (typeof Image === 'undefined') { resolve(null); return; }
+    const img = new Image();
+    let listo = false;
+    const fin = (v) => { if (!listo) { listo = true; resolve(v); } };
+    img.onload = () => fin(img.naturalWidth ? img : null);
+    img.onerror = () => fin(null);
+    // Red de seguridad: si el navegador nunca dispara onload/onerror seguimos sin logo.
+    setTimeout(() => fin(img.complete && img.naturalWidth ? img : null), 1200);
+    img.src = CLIMA_LOGO_SRC;
+  });
+  return climaLogoPromise;
 }
 
 function hexARGB(hex) {
@@ -1546,27 +1587,49 @@ function conAlfa(rgb, a) {
   return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
 }
 
-async function cargarFuentesPlex() {
+async function cargarFuentesTarjeta() {
   if (!document.fonts || !document.fonts.load) return;
   try {
     await Promise.all([
-      document.fonts.load('700 64px "IBM Plex Sans"'),
-      document.fonts.load('600 30px "IBM Plex Sans"'),
-      document.fonts.load('400 34px "IBM Plex Sans"'),
-      document.fonts.load('500 24px "IBM Plex Mono"'),
-      document.fonts.load('400 26px "IBM Plex Mono"')
+      document.fonts.load('700 64px "Roboto"'),
+      document.fonts.load('500 30px "Roboto"'),
+      document.fonts.load('400 32px "Roboto"')
     ]);
   } catch (e) { /* si falla, se usa la fuente de respaldo */ }
 }
 
 function ajustarFuente(ctx, text, maxWidth, base, min, peso) {
   let size = base;
-  ctx.font = fuentePlex(size, peso);
+  ctx.font = fuenteTarjeta(size, peso);
   while (size > min && ctx.measureText(text).width > maxWidth) {
     size -= 2;
-    ctx.font = fuentePlex(size, peso);
+    ctx.font = fuenteTarjeta(size, peso);
   }
   return size;
+}
+
+// Rectángulo redondeado simple (para la placa blanca del logotipo sobre fondo oscuro).
+function rectRedondo(ctx, x, y, w, h, r) {
+  const radio = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  if (typeof ctx.quadraticCurveTo === 'function') {
+    ctx.moveTo(x + radio, y);
+    ctx.lineTo(x + w - radio, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radio);
+    ctx.lineTo(x + w, y + h - radio);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radio, y + h);
+    ctx.lineTo(x + radio, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radio);
+    ctx.lineTo(x, y + radio);
+    ctx.quadraticCurveTo(x, y, x + radio, y);
+  } else {
+    // Contextos de prueba sin curvas: alcanza con el rectángulo.
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+  }
+  if (typeof ctx.closePath === 'function') ctx.closePath();
 }
 
 function envolverTexto(ctx, text, maxWidth) {
@@ -1602,12 +1665,13 @@ async function generarImagenClima(id, silent) {
     return false;
   }
 
-  await cargarFuentesPlex();
+  await cargarFuentesTarjeta();
+  const logo = await cargarLogoClima();
 
   const val = (suffix) => (document.getElementById('clima' + suffix + '-' + id)?.value || '').trim();
   const datos = {
-    fondo: val('Fondo') || '#0b0e0c',
-    acento: val('Acento') || '#00e60f',
+    fondo: val('Fondo') || CLIMA_FONDO_DEF,
+    acento: val('Acento') || CLIMA_ACENTO_DEF,
     fecha: fechaHoyAR(),
     emojiP: val('EmojiP') || '⛅',
     condP: val('CondP') || 'Sin datos',
@@ -1622,115 +1686,280 @@ async function generarImagenClima(id, silent) {
     detalle: val('Detalle')
   };
 
-  const W = canvas.width || 1080;
-  const H = canvas.height || 1350;
-  const texto = fondoEsClaro(datos.fondo) ? '#0b0e0c' : '#f7faf8';
-  const rgbTexto = hexARGB(texto);
-  const pad = 84;
+  const f = formatoClima(id);
+  if (canvas.width !== f.w) canvas.width = f.w;
+  if (canvas.height !== f.h) canvas.height = f.h;
 
-  // Fondo plano + barra de acento
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = datos.fondo;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = datos.acento;
-  ctx.fillRect(0, 0, 16, H);
-
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // Encabezado
-  ctx.fillStyle = datos.acento;
-  ctx.font = fuentePlexMono(24, 500);
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '8px';
-  ctx.fillText('CLIMA DE LA JORNADA', pad, 132);
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-
-  ctx.fillStyle = texto;
-  const titulo = 'Posadas ⇄ Encarnación';
-  ajustarFuente(ctx, titulo, W - pad * 2, 64, 40, 700);
-  ctx.fillText(titulo, pad, 222);
-
-  ctx.fillStyle = conAlfa(rgbTexto, .62);
-  ctx.font = fuentePlexMono(28, 400);
-  ctx.fillText(datos.fecha, pad, 276);
-
-  ctx.strokeStyle = conAlfa(rgbTexto, .18);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(pad, 318);
-  ctx.lineTo(W - pad, 318);
-  ctx.stroke();
-
-  // Dos bloques: Posadas y Encarnación
-  const bloques = [
-    { y: 360, emoji: datos.emojiP, ciudad: 'POSADAS', pais: 'Argentina', temp: datos.tempP, min: datos.minP, max: datos.maxP, cond: datos.condP },
-    { y: 760, emoji: datos.emojiE, ciudad: 'ENCARNACIÓN', pais: 'Paraguay', temp: datos.tempE, min: datos.minE, max: datos.maxE, cond: datos.condE }
-  ];
-
-  bloques.forEach((b, i) => {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = texto;
-    ctx.font = '150px "IBM Plex Sans", "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    ctx.fillText(b.emoji, 175, b.y + 168);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = datos.acento;
-    ctx.font = fuentePlexMono(30, 500);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-    ctx.fillText(b.ciudad, 330, b.y + 40);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-
-    ctx.fillStyle = conAlfa(rgbTexto, .6);
-    ctx.font = fuentePlexMono(22, 400);
-    ctx.fillText(b.pais, 330, b.y + 76);
-
-    ctx.fillStyle = texto;
-    ctx.font = fuentePlex(140, 700);
-    ctx.fillText(b.temp + '°', 322, b.y + 210);
-
-    ctx.fillStyle = conAlfa(rgbTexto, .72);
-    ctx.font = fuentePlex(30, 600);
-    ctx.fillText('Mín ' + b.min + '°   ·   Máx ' + b.max + '°', 330, b.y + 264);
-
-    ctx.fillStyle = conAlfa(rgbTexto, .85);
-    ctx.font = fuentePlex(34, 400);
-    ctx.fillText(b.cond, 330, b.y + 318);
-
-    if (i === 0) {
-      ctx.strokeStyle = conAlfa(rgbTexto, .12);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(pad, b.y + 356);
-      ctx.lineTo(W - pad, b.y + 356);
-      ctx.stroke();
-    }
-  });
-
-  // Detalle extra (máximo 2 líneas)
-  if (datos.detalle) {
-    ctx.fillStyle = conAlfa(rgbTexto, .66);
-    ctx.font = fuentePlexMono(26, 400);
-    const lineas = envolverTexto(ctx, datos.detalle, W - pad * 2).slice(0, 2);
-    lineas.forEach((l, i) => ctx.fillText(l, pad, 1180 + i * 38));
-  }
-
-  // Pie
-  ctx.fillStyle = conAlfa(rgbTexto, .55);
-  ctx.font = fuentePlexMono(24, 400);
-  ctx.fillText('fronteraactiva.com', pad, 1302);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = datos.acento;
-  ctx.font = fuentePlexMono(24, 500);
-  ctx.fillText('COOKE', W - pad, 1302);
+  dibujarTarjetaClima(ctx, f.w, f.h, datos, logo);
 
   const prev = document.getElementById('climaPreview-' + id);
   if (prev) prev.style.display = 'block';
   const dl = document.getElementById('climaDescargar-' + id);
   if (dl) dl.disabled = false;
+  const dim = document.getElementById('climaDimensiones-' + id);
+  if (dim) dim.textContent = f.w + ' × ' + f.h + ' px';
 
-  if (!silent) showToast('Imagen generada. Podés descargarla en PNG.');
+  if (!silent) showToast('Imagen generada (' + f.w + '×' + f.h + ' px). Podés descargarla en PNG.');
   return true;
+}
+
+function formatoClima(id) {
+  const sel = document.getElementById('climaFormato-' + id);
+  const buscado = (sel && sel.value) || CLIMA_FORMATO_DEF;
+  return CLIMA_FORMATOS.find(x => x.id === buscado) || CLIMA_FORMATOS[1];
+}
+
+function cambiarFormatoClima(id) {
+  const f = formatoClima(id);
+  const canvas = document.getElementById('climaCanvas-' + id);
+  if (canvas) { canvas.width = f.w; canvas.height = f.h; }
+  const dim = document.getElementById('climaDimensiones-' + id);
+  if (dim) dim.textContent = f.w + ' × ' + f.h + ' px';
+  const prev = document.getElementById('climaPreview-' + id);
+  if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
+}
+
+// Paleta rápida: escribe fondo + acento y vuelve a dibujar (si hay previsualización).
+function aplicarPaletaClima(id) {
+  const sel = document.getElementById('climaPaleta-' + id);
+  const p = CLIMA_PALETAS.find(x => x.id === (sel && sel.value));
+  if (!p) return; // "Personalizada": conserva los colores cargados a mano
+  setValor('climaFondo-' + id, p.fondo);
+  setValor('climaAcento-' + id, p.acento);
+  const prev = document.getElementById('climaPreview-' + id);
+  if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
+}
+
+// Si eligen un color a mano, marcamos "Personalizada" (o la paleta que coincida).
+function cambiarColorClima(id) {
+  const f = (document.getElementById('climaFondo-' + id)?.value || '').toLowerCase();
+  const a = (document.getElementById('climaAcento-' + id)?.value || '').toLowerCase();
+  const sel = document.getElementById('climaPaleta-' + id);
+  if (sel) {
+    const p = CLIMA_PALETAS.find(x => x.fondo === f && x.acento === a);
+    sel.value = p ? p.id : 'custom';
+  }
+  const prev = document.getElementById('climaPreview-' + id);
+  if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
+}
+
+// Dibuja la tarjeta completa. El layout se adapta al formato elegido:
+// vertical/cuadrado apila las dos ciudades; horizontal las pone en dos columnas.
+function dibujarTarjetaClima(ctx, W, H, datos, logo) {
+  const acento = datos.acento;
+  const texto = fondoEsClaro(datos.fondo) ? '#0b0e0c' : '#f7faf8';
+  const rgbTexto = hexARGB(texto);
+  const rgbCoral = hexARGB(CLIMA_CORAL_TXT);
+  // Escala tipográfica relativa al formato base 1080×1350 (Instagram 4:5).
+  const S = Math.max(0.8, Math.min(1.4, Math.sqrt((W * H) / (1080 * 1350))));
+  const barra = Math.max(10, Math.round(W * 0.015));
+  const pad = Math.round(Math.min(W, H) * 0.062) + barra;
+  const ancho = W - pad * 2;
+  const wide = W / H > 1.15;
+
+  // Fondo plano + barra de acento
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = datos.fondo;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = acento;
+  ctx.fillRect(0, 0, barra, H);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // Encabezado: una sola línea, sin el subtítulo "Posadas ⇄ Encarnación"
+  const titulo = 'Clima de la jornada';
+  const tituloTam = ajustarFuente(ctx, titulo, ancho, Math.round(68 * S), Math.round(34 * S), 700);
+  const yTitulo = pad + Math.round(tituloTam * 0.86);
+  ctx.fillStyle = texto;
+  ctx.fillText(titulo, pad, yTitulo);
+
+  const yFecha = yTitulo + Math.round(40 * S);
+  ctx.fillStyle = conAlfa(rgbTexto, .58);
+  ctx.font = fuenteTarjeta(Math.round(26 * S), 400);
+  ctx.fillText(datos.fecha, pad, yFecha);
+
+  const yDiv = yFecha + Math.round(28 * S);
+  ctx.strokeStyle = conAlfa(rgbTexto, .16);
+  ctx.lineWidth = Math.max(1, Math.round(2 * S));
+  ctx.beginPath();
+  ctx.moveTo(pad, yDiv);
+  ctx.lineTo(W - pad, yDiv);
+  ctx.stroke();
+
+  // Pie: dominio a la izquierda y logotipo de Frontera Activa (antes "COOKE") a la derecha
+  const pieY = H - Math.round(pad * 0.55);
+  const logoAlto = Math.round(74 * S);
+  const logoAncho = Math.round(logoAlto * CLIMA_LOGO_RATIO);
+
+  // Detalle extra (máximo 2 líneas), arriba del pie
+  const detalleTam = Math.round(25 * S);
+  const detallePaso = Math.round(detalleTam * 1.5);
+  let detalleLineas = [];
+  if (datos.detalle) {
+    ctx.font = fuenteTarjeta(detalleTam, 400);
+    detalleLineas = envolverTexto(ctx, datos.detalle, ancho).slice(0, 2);
+  }
+  const detalleFin = pieY - Math.round(Math.max(logoAlto * 0.8, 46 * S));
+  const detalleIni = detalleFin - (detalleLineas.length - 1) * detallePaso;
+
+  const yIni = yDiv + Math.round(36 * S);
+  const yFin = detalleLineas.length
+    ? detalleIni - Math.round(detalleTam * 1.5)
+    : pieY - Math.round(Math.max(logoAlto, 60 * S) * 1.25);
+
+  const bloques = [
+    { emoji: datos.emojiP, ciudad: 'POSADAS', pais: 'Argentina', temp: datos.tempP, min: datos.minP, max: datos.maxP, cond: datos.condP },
+    { emoji: datos.emojiE, ciudad: 'ENCARNACIÓN', pais: 'Paraguay', temp: datos.tempE, min: datos.minE, max: datos.maxE, cond: datos.condE }
+  ];
+
+  if (wide) {
+    // Horizontal: dos columnas separadas por una línea vertical
+    const gap = Math.round(56 * S);
+    const colW = (ancho - gap) / 2;
+    const colH = yFin - yIni;
+
+    ctx.strokeStyle = conAlfa(rgbTexto, .12);
+    ctx.beginPath();
+    ctx.moveTo(pad + colW + gap / 2, yIni + colH * 0.1);
+    ctx.lineTo(pad + colW + gap / 2, yFin - colH * 0.1);
+    ctx.stroke();
+
+    bloques.forEach((b, i) => {
+      const x = pad + i * (colW + gap);
+
+      ctx.fillStyle = acento;
+      ctx.font = fuenteTarjeta(Math.round(28 * S), 700);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = Math.round(3 * S) + 'px';
+      ctx.fillText(b.ciudad, x, yIni + colH * 0.10);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+      ctx.fillStyle = conAlfa(rgbTexto, .55);
+      ctx.font = fuenteTarjeta(Math.round(21 * S), 400);
+      ctx.fillText(b.pais, x, yIni + colH * 0.17);
+
+      const emojiTam = Math.round(Math.min(150 * S, colH * 0.34));
+      const tempTam = Math.round(Math.min(170 * S, colH * 0.30));
+      const yTemp = yIni + colH * 0.55;
+      ctx.fillStyle = texto;
+      ctx.font = emojiTam + 'px ' + CLIMA_EMOJI_FONT;
+      ctx.fillText(b.emoji, x, yTemp);
+      const emojiAncho = ctx.measureText(b.emoji).width;
+      ctx.font = fuenteTarjeta(tempTam, 700);
+      ctx.fillText(b.temp + '°', x + emojiAncho + Math.round(14 * S), yTemp);
+
+      ctx.fillStyle = conAlfa(rgbCoral, .95);
+      ctx.font = fuenteTarjeta(Math.round(28 * S), 500);
+      ctx.fillText('Mín ' + b.min + '°   ·   Máx ' + b.max + '°', x, yIni + colH * 0.71);
+
+      ctx.fillStyle = conAlfa(rgbTexto, .82);
+      ctx.font = fuenteTarjeta(Math.round(31 * S), 400);
+      ctx.fillText(b.cond, x, yIni + colH * 0.84);
+    });
+  } else {
+    // Vertical / cuadrado: dos bloques apilados, centrados como un solo grupo
+    const altura = (yFin - yIni) / 2;
+    const emojiCol = Math.round(238 * S);
+    const tempTam = Math.round(Math.min(150 * S, altura * 0.42));
+    const ciudadTam = Math.round(29 * S);
+    const paisTam = Math.round(22 * S);
+    const rangoTam = Math.round(29 * S);
+    const condTam = Math.round(32 * S);
+
+    // Mide el grupo (emoji + columna de textos) para repartir el aire a ambos lados
+    const medir = (txt, tam, peso) => { ctx.font = fuenteTarjeta(tam, peso); return ctx.measureText(txt).width; };
+    let anchoTexto = medir('ENCARNACIÓN', ciudadTam, 700);
+    bloques.forEach(b => {
+      anchoTexto = Math.max(anchoTexto,
+        medir(b.pais, paisTam, 400),
+        medir(b.temp + '°', tempTam, 700),
+        medir('Mín ' + b.min + '°   ·   Máx ' + b.max + '°', rangoTam, 500),
+        medir(b.cond, condTam, 400));
+    });
+    const grupoW = Math.min(ancho, emojiCol + anchoTexto);
+    const x0 = pad + Math.max(0, (ancho - grupoW) / 2);
+    const textX = x0 + emojiCol;
+
+    bloques.forEach((b, i) => {
+      const yb = yIni + i * altura;
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = texto;
+      ctx.font = tempTam + 'px ' + CLIMA_EMOJI_FONT;
+      ctx.fillText(b.emoji, x0 + Math.round(100 * S), yb + altura * 0.58);
+      ctx.textAlign = 'left';
+
+      ctx.fillStyle = acento;
+      ctx.font = fuenteTarjeta(ciudadTam, 700);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = Math.round(3 * S) + 'px';
+      ctx.fillText(b.ciudad, textX, yb + altura * 0.11);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+      ctx.fillStyle = conAlfa(rgbTexto, .55);
+      ctx.font = fuenteTarjeta(paisTam, 400);
+      ctx.fillText(b.pais, textX, yb + altura * 0.195);
+
+      ctx.fillStyle = texto;
+      ctx.font = fuenteTarjeta(tempTam, 700);
+      ctx.fillText(b.temp + '°', textX - Math.round(6 * S), yb + altura * 0.57);
+
+      ctx.fillStyle = conAlfa(rgbCoral, .95);
+      ctx.font = fuenteTarjeta(rangoTam, 500);
+      ctx.fillText('Mín ' + b.min + '°   ·   Máx ' + b.max + '°', textX, yb + altura * 0.71);
+
+      ctx.fillStyle = conAlfa(rgbTexto, .82);
+      ctx.font = fuenteTarjeta(condTam, 400);
+      ctx.fillText(b.cond, textX, yb + altura * 0.84);
+
+      if (i === 0) {
+        ctx.strokeStyle = conAlfa(rgbTexto, .12);
+        ctx.lineWidth = Math.max(1, Math.round(2 * S));
+        ctx.beginPath();
+        ctx.moveTo(pad, yb + altura);
+        ctx.lineTo(W - pad, yb + altura);
+        ctx.stroke();
+      }
+    });
+  }
+
+  // Detalle extra (máximo 2 líneas)
+  detalleLineas.forEach((l, i) => {
+    ctx.fillStyle = conAlfa(rgbTexto, .6);
+    ctx.font = fuenteTarjeta(detalleTam, 400);
+    ctx.fillText(l, pad, detalleIni + i * detallePaso);
+  });
+
+  // Pie: dominio a la izquierda + logotipo de Frontera Activa a la derecha
+  ctx.textAlign = 'left';
+  ctx.fillStyle = conAlfa(rgbTexto, .5);
+  ctx.font = fuenteTarjeta(Math.round(23 * S), 400);
+  ctx.fillText('fronteraactiva.com', pad, pieY);
+
+  if (logo && logo.width && typeof ctx.drawImage === 'function') {
+    const lx = W - pad - logoAncho;
+    const ly = pieY - logoAlto * 0.8;
+    // Sobre fondo oscuro el logo va en una placa blanca para que se lea igual.
+    if (!fondoEsClaro(datos.fondo)) {
+      const aire = Math.round(12 * S);
+      const px = lx - aire, py = ly - aire * 0.7;
+      const pw = logoAncho + aire * 2, ph = logoAlto + aire * 1.4;
+      ctx.fillStyle = 'rgba(255,255,255,0.97)';
+      if (typeof ctx.quadraticCurveTo === 'function' && typeof ctx.fill === 'function') {
+        rectRedondo(ctx, px, py, pw, ph, Math.round(10 * S));
+        ctx.fill();
+      } else {
+        ctx.fillRect(px, py, pw, ph);
+      }
+    }
+    ctx.drawImage(logo, lx, ly, logoAncho, logoAlto);
+  } else {
+    // Si el PNG no está disponible, mantenemos la marca como texto.
+    ctx.textAlign = 'right';
+    ctx.fillStyle = acento;
+    ctx.font = fuenteTarjeta(Math.round(25 * S), 700);
+    ctx.fillText('FRONTERA ACTIVA', W - pad, pieY);
+  }
+  ctx.textAlign = 'left';
 }
 
 function descargarImagenClima(id) {
@@ -1739,11 +1968,13 @@ function descargarImagenClima(id) {
     showToast('No se pudo preparar el PNG.', true);
     return;
   }
+  const f = formatoClima(id);
   canvas.toBlob(blob => {
     if (!blob) { showToast('No se pudo generar el PNG.', true); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'clima_frontera_' + new Date().toISOString().slice(0, 10) + '.png';
+    a.download = 'clima_frontera_' + new Date().toISOString().slice(0, 10)
+      + '_' + f.w + 'x' + f.h + '.png';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1948,17 +2179,35 @@ function renderContent(id) {
 
         <div class="form-grid two">
           <div class="field">
-            <label>Color de fondo</label>
+            <label>Tamaño / formato</label>
+            <select id="climaFormato-${id}" onchange="cambiarFormatoClima(${id})">
+              ${CLIMA_FORMATOS.map(function (f) { return '<option value="' + f.id + '"' + (f.id === CLIMA_FORMATO_DEF ? ' selected' : '') + '>' + f.nombre + ' · ' + f.w + '×' + f.h + '</option>'; }).join('')}
+            </select>
+            <span class="mono-note" id="climaDimensiones-${id}">1080 × 1350 px</span>
+          </div>
+          <div class="field">
+            <label>Paleta</label>
+            <select id="climaPaleta-${id}" onchange="aplicarPaletaClima(${id})">
+              ${CLIMA_PALETAS.map(function (p) { return '<option value="' + p.id + '"' + (p.id === 'marca' ? ' selected' : '') + '>' + p.nombre + '</option>'; }).join('')}
+              <option value="custom">Personalizada</option>
+            </select>
+            <span class="mono-note">combinaciones con los colores del logo</span>
+          </div>
+        </div>
+
+        <div class="form-grid two">
+          <div class="field">
+            <label>Fondo</label>
             <div class="color-field">
-              <input type="color" id="climaFondo-${id}" value="#0b0e0c" oninput="refrescarClima(${id})">
-              <span class="mono-note">fondo de la tarjeta</span>
+              <input type="color" id="climaFondo-${id}" value="#ffffff" oninput="cambiarColorClima(${id})">
+              <span class="mono-note">blanco de marca</span>
             </div>
           </div>
           <div class="field">
-            <label>Color de acento</label>
+            <label>Acento</label>
             <div class="color-field">
-              <input type="color" id="climaAcento-${id}" value="#00e60f" oninput="refrescarClima(${id})">
-              <span class="mono-note">temperaturas y detalles</span>
+              <input type="color" id="climaAcento-${id}" value="#2890a8" oninput="cambiarColorClima(${id})">
+              <span class="mono-note">azul del logo</span>
             </div>
           </div>
         </div>
@@ -1971,7 +2220,7 @@ function renderContent(id) {
         <div class="clima-preview" id="climaPreview-${id}" style="display:none">
           <canvas id="climaCanvas-${id}" width="1080" height="1350"></canvas>
         </div>
-        <p class="mono-note" style="margin-top:8px;line-height:1.6">Tipografía IBM Plex (Google Fonts). Los íconos de la tarjeta son emojis: cambialos por ☀️ 🌧️ ⛈️ 🌫️ según el pronóstico.</p>
+        <p class="mono-note" style="margin-top:8px;line-height:1.6">Tipografía Roboto y colores del logotipo de Frontera Activa (blanco, azul #2890a8 y coral #e86868). Elegí tamaño y paleta: la previsualización y el PNG salen en ese formato.</p>
       </div>
     </div>
 
@@ -2703,7 +2952,7 @@ function datosTab(id) {
       clima: {
         tempP: v('TempP'), minP: v('MinP'), maxP: v('MaxP'), condP: v('CondP'), emojiP: v('EmojiP'),
         tempE: v('TempE'), minE: v('MinE'), maxE: v('MaxE'), condE: v('CondE'), emojiE: v('EmojiE'),
-        detalle: v('Detalle'), fondo: v('Fondo'), acento: v('Acento')
+        detalle: v('Detalle'), fondo: v('Fondo'), acento: v('Acento'), formato: v('Formato')
       }
     };
   } else {
@@ -2786,12 +3035,15 @@ function importarJSON(ev) {
         const map = {
           TempP: 'tempP', MinP: 'minP', MaxP: 'maxP', CondP: 'condP', EmojiP: 'emojiP',
           TempE: 'tempE', MinE: 'minE', MaxE: 'maxE', CondE: 'condE', EmojiE: 'emojiE',
-          Detalle: 'detalle', Fondo: 'fondo', Acento: 'acento'
+          Detalle: 'detalle', Fondo: 'fondo', Acento: 'acento', Formato: 'formato'
         };
         Object.keys(map).forEach(k => {
           const val = cli[map[k]];
           if (val != null && val !== '') setValor('clima' + k + '-' + id, val);
         });
+        if (cli.formato) cambiarFormatoClima(id);
+        // Sincroniza el selector de paleta con los colores restaurados.
+        if (cli.fondo || cli.acento) cambiarColorClima(id);
       } else {
         if (d.contexto) document.getElementById('context-' + id).value = d.contexto;
         if (d.transcripcion) document.getElementById('transcripcion-' + id).value = d.transcripcion;
