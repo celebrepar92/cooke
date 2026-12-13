@@ -93,7 +93,7 @@
   * { scrollbar-width: thin; scrollbar-color: #2b3430 transparent; }
 
   /* Superficies: color sólido + borde de 1px. Sin blur, sin sombras, sin gradientes. */
-  header.app-bar, .doc-tabs, .doc-tools, .tool-rail, .canvas, .status-bar, .login-box {
+  header.app-bar, .doc-tabs, .doc-tools, .canvas, .status-bar, .login-box {
     background-color: var(--surface);
     background-image: none;
     border: 1px solid var(--line);
@@ -289,23 +289,6 @@
     overflow: hidden; min-height: 0;
   }
 
-  /* ── TOOL RAIL (dock) ── */
-  .tool-rail {
-    width: 46px; flex-shrink: 0; border-radius: var(--radius);
-    display: flex; flex-direction: column; align-items: center;
-    padding: 7px 0; gap: 4px;
-  }
-  .rail-btn {
-    width: 32px; height: 32px; border-radius: var(--r-sm);
-    border: 1px solid transparent; background: none; color: var(--text-2);
-    cursor: pointer; font-size: 13px; line-height: 1; display: grid; place-items: center;
-    transition: background .15s, color .15s;
-  }
-  .rail-btn:hover { background: var(--hover); color: var(--text); }
-  .rail-btn:active { background: var(--active); }
-  .rail-btn.on { background: var(--lime); color: var(--ink); border-color: var(--lime); }
-  .rail-sep { width: 20px; height: 1px; background: var(--line); margin: 4px 0; flex-shrink: 0; }
-
   .check {
     display: flex; align-items: center; gap: 7px; cursor: pointer;
     font-size: 11px; color: var(--text-2); user-select: none; padding: 0 2px;
@@ -359,12 +342,24 @@
   }
   .mono-note { font: 9px var(--mono); color: var(--text-3); letter-spacing: .02em; }
 
-  /* ── TIPO DE PESTAÑA ── */
+  /* ── TIPO DE DOCUMENTO (selector) ── */
   .tab-type {
-    font: 9px var(--mono); text-transform: uppercase; letter-spacing: .18em;
-    color: var(--text-3); margin-bottom: 12px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
+    margin-bottom: 12px;
   }
-  .tab-type b { color: var(--lime-soft); font-weight: 500; }
+  .tab-type-lbl {
+    font: 9px var(--mono); text-transform: uppercase; letter-spacing: .18em;
+    color: var(--text-3); flex-shrink: 0;
+  }
+  .mode-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+  .mode-btn {
+    border: 1px solid var(--line); background: transparent; color: var(--text-2);
+    font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em;
+    padding: 4px 9px; border-radius: 4px; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .mode-btn:hover:not(.on) { color: var(--text); border-color: #33403a; background: var(--hover); }
+  .mode-btn.on { background: var(--lime); color: var(--ink); border-color: var(--lime); }
 
   /* ── TARJETA DE CLIMA (canvas) ── */
   .clima-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -668,7 +663,6 @@
     .status-bar { margin: 0 9px 9px; }
   }
   @media (max-width: 620px) {
-    .tool-rail { display: none; }
     .user-chip span { max-width: 80px; }
     .copy-toast { bottom: 46px; }
     .doc-tools .lbl { display: none; }
@@ -741,19 +735,6 @@
 </div>
 
 <div class="app-body">
-
-  <!-- TOOL RAIL -->
-  <aside class="tool-rail">
-    <button class="rail-btn" onclick="addTab()" title="Nueva transcripción">＋</button>
-    <button class="rail-btn" onclick="procesarTodas()" title="Procesar todas">▶</button>
-    <div class="rail-sep"></div>
-    <button class="rail-btn" onclick="exportarTodas()" title="Exportar todo (JSON)">↓</button>
-    <button class="rail-btn" onclick="document.getElementById('fileImport').click()" title="Importar JSON">↑</button>
-    <div class="rail-sep"></div>
-    <button class="rail-btn" id="railPromptBtn" onclick="togglePrompt()" title="Prompt del sistema">P</button>
-    <div class="rail-sep"></div>
-    <button class="rail-btn" onclick="abrirLogin()" title="Sesión / login">☺</button>
-  </aside>
 
   <!-- CANVAS -->
   <main class="canvas" id="mainContent">
@@ -1214,19 +1195,6 @@ async function refrescarToken(s) {
   }
 }
 
-function abrirLogin() {
-  if (window._identityUser) {
-    showToast('Sesión: ' + (window._identityUser.email || 'usuario'));
-    return;
-  }
-  setGate(true);
-  if (window._identityOn) {
-    notaLogin('Ingresá con tu cuenta de Google habilitada por la redacción.');
-  } else {
-    notaLogin('No se pudo conectar con el acceso de Google. Recargá la página e intentá de nuevo.', true);
-  }
-}
-
 function cerrarSesion() {
   const s = leerSesion();
   if (s && s.access_token) {
@@ -1270,7 +1238,6 @@ function mostrarPromptModo(modo) {
 function togglePrompt() {
   const open = document.getElementById('promptEditor').classList.toggle('open');
   document.getElementById('promptToggle').classList.toggle('open', open);
-  document.getElementById('railPromptBtn')?.classList.toggle('on', open);
   if (open) mostrarPromptModo(tabMode[activeTabId] || 'transcripcion');
 }
 function onPromptInput() {
@@ -1292,7 +1259,7 @@ function getPromptFor(mode) {
 function nombreInicial(id, modo) {
   if (modo === 'discurso') return 'Discurso ' + id;
   if (modo === 'reporte') return 'Reporte ' + id;
-  return 'Pestaña ' + id;
+  return 'Transcripción ' + id;
 }
 
 function addTab(modo) {
@@ -1398,18 +1365,26 @@ function actualizarNombreTab(id) {
 }
 
 function setTabMode(id, modo) {
+  const modoPrevio = tabMode[id];
   tabMode[id] = modo;
   ['transcripcion', 'discurso', 'reporte'].forEach(m => {
     const el = document.getElementById('modo-' + m + '-' + id);
     if (el) el.style.display = (m === modo) ? '' : 'none';
   });
   const res = document.getElementById('resultado-' + id);
-  if (res) {
-    const r = results[id];
-    res.style.display = (r && r.modo === modo) ? 'block' : 'none';
+  const r = results[id];
+  const hayResultado = !!(r && r.modo === modo);
+  if (res) res.style.display = hayResultado ? 'block' : 'none';
+  if (tabStatus[id] !== 'busy') tabStatus[id] = hayResultado ? 'done' : 'idle';
+  document.querySelectorAll('#content-' + id + ' .mode-btn').forEach(b => {
+    const on = b.dataset.mode === modo;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  // El nombre acompaña al tipo mientras siga siendo el automático.
+  if (!tabName[id] || tabName[id] === nombreInicial(id, modoPrevio)) {
+    tabName[id] = nombreInicial(id, modo);
   }
-  const tipo = document.querySelector('#content-' + id + ' .tab-type b');
-  if (tipo) tipo.textContent = MODE_LABELS[modo];
   if (id === activeTabId) syncPromptLabel(modo);
   if (id === activeTabId && document.getElementById('promptEditor')?.classList.contains('open')) {
     mostrarPromptModo(modo);
@@ -1781,7 +1756,14 @@ function renderContent(id) {
   div.className = 'tab-content';
   div.id = 'content-' + id;
   div.innerHTML = `
-    <div class="tab-type">Tipo: <b>Transcripción</b></div>
+    <div class="tab-type">
+      <span class="tab-type-lbl">Tipo</span>
+      <div class="mode-switch" role="group" aria-label="Tipo de documento">
+        <button type="button" class="mode-btn on" data-mode="transcripcion" aria-pressed="true" onclick="setTabMode(${id}, 'transcripcion')">Transcripción</button>
+        <button type="button" class="mode-btn" data-mode="discurso" aria-pressed="false" onclick="setTabMode(${id}, 'discurso')">Discurso</button>
+        <button type="button" class="mode-btn" data-mode="reporte" aria-pressed="false" onclick="setTabMode(${id}, 'reporte')">Reporte</button>
+      </div>
+    </div>
 
     <!-- MODO TRANSCRIPCIÓN -->
     <div id="modo-transcripcion-${id}">
