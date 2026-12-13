@@ -8,6 +8,9 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="favicon.png">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
     /* Paleta del favicon: verde eléctrico #00FF11 + negro, en versión plana */
@@ -90,7 +93,7 @@
   * { scrollbar-width: thin; scrollbar-color: #2b3430 transparent; }
 
   /* Superficies: color sólido + borde de 1px. Sin blur, sin sombras, sin gradientes. */
-  header.app-bar, .doc-tabs, .tool-rail, .panel, .canvas, .status-bar, .login-box {
+  header.app-bar, .doc-tabs, .doc-tools, .tool-rail, .canvas, .status-bar, .login-box {
     background-color: var(--surface);
     background-image: none;
     border: 1px solid var(--line);
@@ -205,16 +208,25 @@
   .icon-btn:hover { background: var(--hover); color: var(--text); }
 
   /* ── DOCUMENT TABS ── */
+  .doc-bar {
+    flex-shrink: 0; display: flex; align-items: stretch; gap: 8px;
+    margin: 9px 12px 0; min-width: 0;
+  }
   .doc-tabs {
-    flex-shrink: 0; height: 36px; margin: 9px 12px 0;
+    flex: 1; min-width: 0; height: 36px; margin: 0;
     display: flex; align-items: center; gap: 4px; padding: 0 6px;
     border-radius: var(--r-sm);
     overflow-x: auto; overflow-y: hidden;
   }
   .doc-tabs::-webkit-scrollbar { height: 0; }
+  .doc-tools {
+    display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+    height: 36px; padding: 0 5px; border-radius: var(--r-sm);
+  }
+  .doc-tools .btn { height: 26px; padding: 0 9px; font-size: 10.5px; }
   .doc-tab {
-    display: flex; align-items: center; gap: 7px; flex-shrink: 0;
-    height: 26px; padding: 0 9px 0 7px; max-width: 200px;
+    display: flex; align-items: center; gap: 6px; flex: 0 1 auto;
+    height: 26px; min-width: 96px; padding: 0 9px 0 8px; max-width: 200px;
     border-radius: var(--r-sm); background: transparent; color: var(--text-2);
     cursor: pointer; font-size: 11.5px; user-select: none;
     transition: background .15s, color .15s;
@@ -227,12 +239,14 @@
     color: var(--text-2); flex-shrink: 0;
   }
   .doc-tab.active .doc-icon { background: var(--lime); color: var(--ink); font-weight: 500; }
-  .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .doc-close {
     background: none; border: none; color: var(--text-3); cursor: pointer;
     font-size: 13px; line-height: 1; flex-shrink: 0;
     width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+    opacity: 0; transition: opacity .12s, color .12s, background .12s;
   }
+  .doc-tab:hover .doc-close, .doc-tab.active .doc-close { opacity: 1; }
   .doc-close:hover { color: var(--text); background: var(--active); }
   .doc-new {
     background: none; border: none; color: var(--text-2); cursor: pointer;
@@ -241,6 +255,33 @@
     transition: background .15s, color .15s;
   }
   .doc-new:hover { color: var(--ink); background: var(--lime); }
+
+  /* Menú para crear pestañas por tipo */
+  .add-wrap { position: relative; display: flex; }
+  .add-menu {
+    position: absolute; top: 32px; right: 0; left: auto; z-index: 60;
+    min-width: 182px; padding: 5px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+  }
+  .add-menu[hidden] { display: none; }
+  .add-menu button {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 7px 8px; background: none; border: none; border-radius: 4px;
+    color: var(--text-2); font: 11.5px var(--font); text-align: left; cursor: pointer;
+  }
+  .add-menu button:hover { background: var(--hover); color: var(--text); }
+  .add-menu .doc-icon { width: 18px; height: 18px; }
+
+  .tab-status-dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: #3a4540; flex-shrink: 0;
+    transition: background .3s;
+  }
+  .tab-status-dot.done { background: var(--lime); }
+  .tab-status-dot.error { background: var(--red); }
+  .tab-status-dot.busy { background: var(--lime-soft); animation: pulse .8s ease infinite alternate; }
+  @keyframes pulse { from { opacity: .35; } to { opacity: 1; } }
 
   /* ── BODY LAYOUT ── */
   .app-body {
@@ -264,77 +305,6 @@
   .rail-btn:active { background: var(--active); }
   .rail-btn.on { background: var(--lime); color: var(--ink); border-color: var(--lime); }
   .rail-sep { width: 20px; height: 1px; background: var(--line); margin: 4px 0; flex-shrink: 0; }
-
-  /* ── PANEL (Entrevistas) ── */
-  .panel {
-    width: 244px; flex-shrink: 0; display: flex; flex-direction: column;
-    border-radius: var(--radius); overflow: hidden; min-height: 0;
-  }
-  .panel-head {
-    flex-shrink: 0; height: 38px; display: flex; align-items: center;
-    justify-content: space-between; gap: 6px; padding: 0 8px 0 13px;
-    border-bottom: 1px solid var(--line);
-  }
-  .panel-head span {
-    font: 9.5px var(--mono); text-transform: uppercase;
-    letter-spacing: .18em; color: var(--text-2);
-  }
-  .panel-icon {
-    background: none; border: 1px solid transparent; color: var(--text-2);
-    width: 24px; height: 24px; border-radius: var(--r-sm); font-size: 14px;
-    line-height: 1; cursor: pointer; display: grid; place-items: center;
-    transition: background .15s, color .15s;
-  }
-  .panel-icon:hover { background: var(--hover); color: var(--text); }
-
-  .panel-body { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; padding: 6px; }
-
-  .tab-item {
-    display: flex; align-items: center; gap: 7px; padding: 6px 8px 6px 9px;
-    border-left: 2px solid transparent;
-    border-radius: var(--r-sm); cursor: pointer;
-    font-size: 11.5px; color: var(--text-2); user-select: none;
-    transition: background .15s, color .15s, border-color .15s;
-  }
-  .tab-item + .tab-item { margin-top: 2px; }
-  .tab-item:hover:not(.active) { background: var(--hover); color: var(--text); }
-  .tab-item.active {
-    background: rgba(0,230,15,.14); color: var(--text);
-    border-left-color: var(--lime);
-  }
-  .tab-item input[type=checkbox] {
-    accent-color: var(--lime-deep); width: 12px; height: 12px; cursor: pointer; flex-shrink: 0;
-  }
-  .tab-name-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-  .tab-status-dot {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: #3a4540; flex-shrink: 0;
-    transition: background .3s;
-  }
-  .tab-status-dot.done { background: var(--lime); }
-  .tab-status-dot.error { background: var(--red); }
-  .tab-status-dot.busy { background: var(--lime-soft); animation: pulse .8s ease infinite alternate; }
-  @keyframes pulse { from { opacity: .35; } to { opacity: 1; } }
-
-  .tab-name-btn {
-    background: none; border: none; font: inherit; color: inherit;
-    cursor: pointer; padding: 0; font-size: 11.5px; text-align: left;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    flex: 1; min-width: 0;
-  }
-  .tab-close {
-    background: none; border: none; cursor: pointer; color: var(--text-3);
-    font-size: 13px; line-height: 1; padding: 0; width: 17px; height: 17px;
-    border-radius: 4px; display: grid; place-items: center;
-    flex-shrink: 0; margin-left: auto; transition: color .15s, background .15s;
-  }
-  .tab-close:hover { color: var(--text); background: var(--active); }
-
-  .panel-foot {
-    flex-shrink: 0; border-top: 1px solid var(--line);
-    padding: 10px; display: flex; flex-direction: column; gap: 7px;
-  }
-  .foot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
   .check {
     display: flex; align-items: center; gap: 7px; cursor: pointer;
@@ -364,12 +334,12 @@
   .section-toggle .arrow { display: inline-block; transition: transform .2s; }
   .section-toggle.open .arrow { transform: rotate(90deg); }
 
-  .mini-select {
-    background: var(--well); color: var(--text); border: 1px solid var(--line);
-    border-radius: var(--r-sm); font: 9.5px var(--mono); padding: 5px 10px;
-    outline: none; cursor: pointer; transition: border-color .15s;
+  .prompt-mode {
+    font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .1em;
+    color: var(--lime-soft); background: rgba(0,230,15,.08);
+    border: 1px solid rgba(0,230,15,.32); border-radius: 4px; padding: 4px 9px;
+    white-space: nowrap;
   }
-  .mini-select:focus { border-color: var(--lime); }
 
   .prompt-editor {
     display: none; margin-bottom: 16px; overflow: hidden;
@@ -389,23 +359,33 @@
   }
   .mono-note { font: 9px var(--mono); color: var(--text-3); letter-spacing: .02em; }
 
-  /* ── MODE SWITCH ── */
-  .mode-switch {
-    display: flex; align-items: center; gap: 2px; margin-bottom: 16px;
-    background: var(--well); border: 1px solid var(--line);
-    border-radius: var(--r-sm); padding: 2px; width: fit-content;
+  /* ── TIPO DE PESTAÑA ── */
+  .tab-type {
+    font: 9px var(--mono); text-transform: uppercase; letter-spacing: .18em;
+    color: var(--text-3); margin-bottom: 12px;
   }
-  .mode-btn {
-    border: none; background: none; font: 9.5px var(--mono);
-    text-transform: uppercase; letter-spacing: .08em;
-    padding: 6px 14px; border-radius: 4px; cursor: pointer; color: var(--text-2);
-    transition: background .15s, color .15s;
+  .tab-type b { color: var(--lime-soft); font-weight: 500; }
+
+  /* ── TARJETA DE CLIMA (canvas) ── */
+  .clima-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 760px) { .clima-grid { grid-template-columns: 1fr; } }
+  .clima-city {
+    border: 1px solid var(--line); border-radius: var(--r-sm);
+    background: var(--well); padding: 10px 11px 2px;
   }
-  .mode-btn:hover:not(.active) { color: var(--text); background: var(--hover); }
-  .mode-btn.active { background: var(--lime); color: var(--ink); font-weight: 500; }
-  .mode-hint {
-    font: 9px var(--mono); color: var(--text-3);
-    padding: 0 10px 0 8px; border-left: 1px solid var(--line); margin-left: 5px;
+  .clima-city h4 {
+    font: 9px var(--mono); text-transform: uppercase; letter-spacing: .14em;
+    color: var(--lime-soft); margin-bottom: 8px;
+  }
+  .color-field { display: flex; align-items: center; gap: 9px; }
+  .color-field input[type=color] {
+    width: 36px; height: 27px; padding: 0; cursor: pointer;
+    background: var(--well); border: 1px solid var(--line); border-radius: 4px;
+  }
+  .clima-preview { margin-top: 10px; }
+  .clima-preview canvas {
+    display: block; width: 100%; max-width: 420px; height: auto;
+    border: 1px solid var(--line); border-radius: var(--r-sm); background: #000;
   }
 
   /* ── FORM ── */
@@ -679,23 +659,22 @@
 
   /* ── RESPONSIVE ── */
   @media (max-width: 820px) {
-    .panel { width: 200px; }
     .brand-sub { display: none; }
     .api-pill input { width: 96px; }
     .canvas { padding: 13px 14px 22px; }
     header.app-bar { margin: 9px 9px 0; }
-    .doc-tabs { margin: 7px 9px 0; }
+    .doc-bar { margin: 7px 9px 0; }
     .app-body { padding: 9px; gap: 9px; }
     .status-bar { margin: 0 9px 9px; }
   }
   @media (max-width: 620px) {
     .tool-rail { display: none; }
-    .panel { width: 150px; }
-    .panel-head { padding-left: 11px; }
-    .panel-head span { letter-spacing: .06em; }
     .user-chip span { max-width: 80px; }
-    .mode-hint { display: none; }
     .copy-toast { bottom: 46px; }
+    .doc-tools .lbl { display: none; }
+    .doc-tools .btn { padding: 0 7px; }
+    .doc-tab { min-width: 0; gap: 5px; }
+    .doc-tab:not(.active) .doc-name, .doc-tab:not(.active) .doc-close { display: none; }
     #statusMsg, #statusIa, .status-bar .sep { display: none; }
   }
 </style>
@@ -743,15 +722,30 @@
   </div>
 </header>
 
-<!-- DOCUMENT TABS -->
-<div class="doc-tabs" id="docTabs"></div>
+<!-- DOCUMENT TABS + ACCIONES -->
+<div class="doc-bar">
+  <div class="doc-tabs" id="docTabs"></div>
+  <div class="doc-tools">
+    <div class="add-wrap">
+      <button class="doc-new" id="addTabBtn" onclick="toggleAddMenu(event)" title="Nueva pestaña">＋</button>
+      <div class="add-menu" id="addMenu" hidden>
+        <button type="button" onclick="addTab('transcripcion')"><span class="doc-icon">T</span> Transcripción</button>
+        <button type="button" onclick="addTab('discurso')"><span class="doc-icon">D</span> Discurso</button>
+        <button type="button" onclick="addTab('reporte')"><span class="doc-icon">R</span> Reporte</button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="document.getElementById('fileImport').click()" title="Importar JSON">↑</button>
+    <button class="btn btn-ghost" onclick="exportarTodas()" title="Exportar todo (JSON)">↓</button>
+    <button class="btn btn-primary" id="btnProcesar" onclick="procesarTodas()" title="Procesar todas las pestañas">▶ <span class="lbl">Procesar</span></button>
+  </div>
+</div>
 
 <div class="app-body">
 
   <!-- TOOL RAIL -->
   <aside class="tool-rail">
-    <button class="rail-btn" onclick="addTab()" title="Nueva pestaña">＋</button>
-    <button class="rail-btn" onclick="procesarSeleccionadas()" title="Procesar seleccionadas">▶</button>
+    <button class="rail-btn" onclick="addTab()" title="Nueva transcripción">＋</button>
+    <button class="rail-btn" onclick="procesarTodas()" title="Procesar todas">▶</button>
     <div class="rail-sep"></div>
     <button class="rail-btn" onclick="exportarTodas()" title="Exportar todo (JSON)">↓</button>
     <button class="rail-btn" onclick="document.getElementById('fileImport').click()" title="Importar JSON">↑</button>
@@ -761,33 +755,13 @@
     <button class="rail-btn" onclick="abrirLogin()" title="Sesión / login">☺</button>
   </aside>
 
-  <!-- PANEL: ENTREVISTAS -->
-  <aside class="panel">
-    <div class="panel-head">
-      <span>Entrevistas</span>
-      <button class="panel-icon" onclick="addTab()" title="Nueva pestaña">＋</button>
-    </div>
-    <div class="panel-body" id="sidebarTabs"></div>
-    <div class="panel-foot">
-      <label class="check"><input type="checkbox" id="chkSoloSeleccionadas"> Solo seleccionadas</label>
-      <div class="foot-grid">
-        <button class="btn btn-sm" onclick="exportarTodas()">↓ Exportar</button>
-        <button class="btn btn-sm" onclick="document.getElementById('fileImport').click()">↑ Importar</button>
-      </div>
-      <button class="btn btn-primary" id="btnProcesar" onclick="procesarSeleccionadas()">▶ Procesar</button>
-    </div>
-  </aside>
-
   <!-- CANVAS -->
   <main class="canvas" id="mainContent">
     <div class="canvas-top">
       <button class="section-toggle" id="promptToggle" onclick="togglePrompt()">
         <span class="arrow">›</span> Prompt del sistema
       </button>
-      <select class="mini-select" id="promptModeSel" onchange="loadPromptForMode()" title="Prompt a mostrar / editar">
-        <option value="transcripcion">Transcripción</option>
-        <option value="discurso">Discurso</option>
-      </select>
+      <span class="prompt-mode" id="promptModeLabel">Transcripción</span>
       <span style="flex:1"></span>
       <button class="btn btn-ghost btn-sm" onclick="exportarActiva()">↓ Exportar esta pestaña</button>
     </div>
@@ -900,6 +874,39 @@ REGLAS ESTRICTAS:
 7. Sin títulos, sin viñetas, sin markdown, sin aclaraciones: solo párrafos corridos de texto.
 8. Devolvé ÚNICAMENTE el texto del discurso, sin comillas que lo envuelvan.`;
 
+// ── PROMPT: REPORTE DE FRONTERA ──
+const DEFAULT_PROMPT_REPORTE = `Rol: Sos un periodista de fronteraactiva.com, el portal de la frontera entre Posadas (Misiones, Argentina) y Encarnación (Paraguay). Escribís notas informativas sobre el estado de la frontera.
+
+TAREA: A partir de la información base que te paso (datos, declaraciones, cifras, testimonios y fuentes), redactar una nota periodística completa sobre el estado de la frontera Posadas–Encarnación hoy.
+
+REGLAS:
+1. Usá SOLO la información del texto del usuario. No inventes datos, cifras, nombres ni citas.
+2. Si un dato falta, no lo rellenes: escribí alrededor de lo que sí hay.
+3. PÁRRAFO INTRODUCTORIO: sin citas directas. Presentá el tema, el lugar y los ejes principales.
+4. Organizá el cuerpo en ejes temáticos. Cada eje tiene "eje_titulo", "eje_descripcion" (una oración breve) y una lista de "parrafos".
+5. Cada párrafo del cuerpo empieza con una oración que introduce el tema (con conector lógico cuando corresponda) y luego incluye la cita textual entre comillas tipográficas curvas (“…”), cerrada con verbo de atribución (dijo, afirmó, explicó, sostuvo, señaló, advirtió, destacó, agregó, indicó, precisó, reconoció).
+6. Si la información no trae citas textuales, redactá párrafos informativos sin comillas y sin atribuciones falsas.
+7. ESTILO: profesional, neutral, claro, de diario digital serio. Sin sensacionalismo.
+8. BAJADA: resumen de 2 a 3 oraciones, sin citas directas.
+9. ETIQUETAS: entre 3 y 6 etiquetas cortas (sustantivos o nombres propios) que clasifiquen la nota en un CMS.
+10. TÍTULOS: 5 títulos posibles, informativos, concretos, de hasta 95 caracteres, sin comillas ni punto final, cada uno con un enfoque distinto.
+11. EXTENSIÓN: tan larga como sea necesario para cubrir toda la información recibida.
+
+Formato de salida OBLIGATORIO — respondé ÚNICAMENTE en JSON puro, sin bloques de código ni markdown:
+{
+  "titulos_posibles": ["título 1", "título 2", "título 3", "título 4", "título 5"],
+  "bajada": "Resumen breve de 2-3 oraciones sin citas directas.",
+  "etiquetas": ["tag1", "tag2", "tag3"],
+  "parrafo_intro": "<p>Texto del párrafo introductorio.</p>",
+  "ejes": [
+    {
+      "eje_titulo": "Nombre del eje",
+      "eje_descripcion": "Breve descripción de qué trata este eje.",
+      "parrafos": ["<p>Oración introductoria. “Cita textual”, dijo.</p>"]
+    }
+  ]
+}`;
+
 // ── PROMPT: REGENERAR TÍTULOS ──
 const PROMPT_TITULOS = `Sos editor de cierre de un diario digital de Misiones, Argentina. A partir de la nota periodística que te paso, generá 5 títulos posibles.
 
@@ -914,46 +921,44 @@ Respondé ÚNICAMENTE con JSON puro, sin bloques de código ni markdown:
 {"titulos_posibles": ["título 1", "título 2", "título 3", "título 4", "título 5"]}`;
 
 // ── ESTADO ──
+const MODE_LABELS = { transcripcion: 'Transcripción', discurso: 'Discurso', reporte: 'Reporte' };
+const MODE_ICONS = { transcripcion: 'T', discurso: 'D', reporte: 'R' };
+
 let tabs = [];
 let activeTabId = null;
 let tabCounter = 0;
 let results = {};        // id -> { modo, json? | texto?, timestamp }
 let tabStatus = {};      // id -> idle | busy | done | error
-let tabMode = {};        // id -> 'transcripcion' | 'discurso'
+let tabMode = {};        // id -> 'transcripcion' | 'discurso' | 'reporte'
+let tabName = {};        // id -> nombre visible en la barra de pestañas
 let tabVideo = {};       // id -> { type, url, objectUrl, speed }
 let tabUI = {};          // id -> { editTitles, regenOpen, regenHint }
 let processing = false;
 
-let promptCache = { transcripcion: DEFAULT_PROMPT, discurso: DEFAULT_PROMPT_DISCURSO };
+let promptCache = {
+  transcripcion: DEFAULT_PROMPT,
+  discurso: DEFAULT_PROMPT_DISCURSO,
+  reporte: DEFAULT_PROMPT_REPORTE
+};
 let promptEditing = 'transcripcion';
 
 window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('systemPromptText').value = promptCache.transcripcion;
   iniciarIdentity();
-  addTab();
+  addTab('transcripcion');
   iniciarRelojAR();
   updateStatus();
+  // Cierra el menú de nueva pestaña al hacer clic afuera
+  document.addEventListener('click', (ev) => {
+    const menu = document.getElementById('addMenu');
+    const btn = document.getElementById('addTabBtn');
+    if (!menu || menu.hidden) return;
+    if (menu.contains(ev.target) || (btn && btn.contains(ev.target))) return;
+    menu.hidden = true;
+  });
 });
 
 // ── HORA DE ARGENTINA ──
-function horaArgentina() {
-  try {
-    const s = new Intl.DateTimeFormat('en-GB', {
-      timeZone: TZ, hour: '2-digit', hourCycle: 'h23'
-    }).format(new Date());
-    const h = parseInt(s, 10);
-    return isNaN(h) ? new Date().getHours() : h;
-  } catch (e) {
-    return new Date().getHours();
-  }
-}
-
-// De medianoche a 9 AM se abre "Discurso"; el resto del día, "Transcripción".
-function modoPorDefecto() {
-  const h = horaArgentina();
-  return (h >= 0 && h < 9) ? 'discurso' : 'transcripcion';
-}
-
 function horaTextoAR() {
   try {
     return new Intl.DateTimeFormat('es-AR', {
@@ -975,14 +980,10 @@ function fechaHoyAR() {
   }
 }
 
-let _ultimaHoraAR = null;
 function iniciarRelojAR() {
   const tick = () => {
     const el = document.getElementById('statusClock');
     if (el) el.textContent = horaTextoAR() + ' AR';
-    const h = horaArgentina();
-    if (_ultimaHoraAR !== null && h !== _ultimaHoraAR) updateStatus(); // cambia el modo por defecto
-    _ultimaHoraAR = h;
   };
   tick();
   setInterval(tick, 1000);
@@ -1042,17 +1043,27 @@ function leerRetornoGoogle() {
   };
 }
 
+// Ajustes de Netlify Identity (null = Identity no disponible en el sitio).
+window._identitySettings = null;
+let _settingsPromise = null;
+function leerSettingsIdentity() {
+  if (window._identitySettings) return Promise.resolve(window._identitySettings);
+  if (_settingsPromise) return _settingsPromise;
+  if (!/^https?:$/.test(location.protocol)) return Promise.resolve(null);
+  _settingsPromise = fetch(identityUrl('/settings'), { headers: { Accept: 'application/json' } })
+    .then(r => (r.ok ? r.json() : null))
+    .then(j => {
+      if (!j || (j.provider === undefined && j.autoconfirm === undefined && j.external === undefined)) return null;
+      window._identitySettings = j;
+      return j;
+    })
+    .catch(() => null);
+  return _settingsPromise;
+}
+
 // ¿El sitio tiene Netlify Identity activado? (404 = desactivado)
 async function identityDisponible() {
-  if (!/^https?:$/.test(location.protocol)) return false;
-  try {
-    const r = await fetch(identityUrl('/settings'), { headers: { Accept: 'application/json' } });
-    if (!r.ok) return false;
-    const j = await r.json();
-    return !!j && (j.provider !== undefined || j.autoconfirm !== undefined || j.external !== undefined);
-  } catch (e) {
-    return false;
-  }
+  return !!(await leerSettingsIdentity());
 }
 
 async function obtenerUsuario(token) {
@@ -1067,12 +1078,23 @@ async function obtenerUsuario(token) {
 }
 
 // Único método de ingreso: OAuth con Google.
-function loginGoogle() {
+async function loginGoogle() {
   if (!/^https?:$/.test(location.protocol)) {
     notaLogin('Google solo funciona en el sitio publicado. Abrí la versión de Netlify (https).', true);
     return;
   }
   if (window._googleRedirecting) return;
+
+  const st = await leerSettingsIdentity();
+  if (!st) {
+    notaLogin('No se pudo conectar con Netlify Identity. Revisá que el sitio esté publicado en Netlify.', true);
+    return;
+  }
+  if (st.external && !st.external[GOOGLE_PROVIDER]) {
+    notaLogin('Google no está habilitado en Netlify Identity de este sitio. Activalo en Project configuration → Identity → External providers → Google y guardá los cambios.', true);
+    return;
+  }
+
   window._googleRedirecting = true;
   setTimeout(() => { window._googleRedirecting = false; }, 6000);
 
@@ -1228,26 +1250,34 @@ function checkApiDot() {
   updateStatus();
 }
 
-// ── PROMPT DEL SISTEMA ──
+// ── PROMPT DEL SISTEMA (según el tipo de pestaña activa) ──
+function defaultPromptFor(modo) {
+  if (modo === 'discurso') return DEFAULT_PROMPT_DISCURSO;
+  if (modo === 'reporte') return DEFAULT_PROMPT_REPORTE;
+  return DEFAULT_PROMPT;
+}
+function syncPromptLabel(modo) {
+  const label = document.getElementById('promptModeLabel');
+  if (label) label.textContent = MODE_LABELS[modo] || MODE_LABELS.transcripcion;
+}
+function mostrarPromptModo(modo) {
+  const ta = document.getElementById('systemPromptText');
+  if (ta) promptCache[promptEditing] = ta.value;
+  promptEditing = MODE_LABELS[modo] ? modo : 'transcripcion';
+  if (ta) ta.value = promptCache[promptEditing] || defaultPromptFor(promptEditing);
+  syncPromptLabel(promptEditing);
+}
 function togglePrompt() {
   const open = document.getElementById('promptEditor').classList.toggle('open');
   document.getElementById('promptToggle').classList.toggle('open', open);
   document.getElementById('railPromptBtn')?.classList.toggle('on', open);
-  if (open && activeTabId) {
-    document.getElementById('promptModeSel').value = tabMode[activeTabId] || 'transcripcion';
-    loadPromptForMode();
-  }
+  if (open) mostrarPromptModo(tabMode[activeTabId] || 'transcripcion');
 }
 function onPromptInput() {
   promptCache[promptEditing] = document.getElementById('systemPromptText').value;
 }
-function loadPromptForMode() {
-  promptCache[promptEditing] = document.getElementById('systemPromptText').value;
-  promptEditing = document.getElementById('promptModeSel').value;
-  document.getElementById('systemPromptText').value = promptCache[promptEditing] || '';
-}
 function resetPrompt() {
-  const val = promptEditing === 'discurso' ? DEFAULT_PROMPT_DISCURSO : DEFAULT_PROMPT;
+  const val = defaultPromptFor(promptEditing);
   document.getElementById('systemPromptText').value = val;
   promptCache[promptEditing] = val;
 }
@@ -1255,60 +1285,61 @@ function getPromptFor(mode) {
   promptCache[promptEditing] = document.getElementById('systemPromptText').value;
   const val = (promptCache[mode] || '').trim();
   if (val) return val;
-  return mode === 'discurso' ? DEFAULT_PROMPT_DISCURSO : DEFAULT_PROMPT;
+  return defaultPromptFor(mode);
 }
 
 // ── PESTAÑAS ──
-function addTab() {
+function nombreInicial(id, modo) {
+  if (modo === 'discurso') return 'Discurso ' + id;
+  if (modo === 'reporte') return 'Reporte ' + id;
+  return 'Pestaña ' + id;
+}
+
+function addTab(modo) {
+  modo = (modo === 'discurso' || modo === 'reporte') ? modo : 'transcripcion';
   tabCounter++;
   const id = tabCounter;
   tabs.push(id);
   tabStatus[id] = 'idle';
-  tabMode[id] = modoPorDefecto(); // Discurso de 00 a 9 h (hora argentina), si no Transcripción
+  tabMode[id] = modo;
+  tabName[id] = nombreInicial(id, modo);
   tabVideo[id] = { type: null, url: '', objectUrl: null, speed: 1 };
   tabUI[id] = { editTitles: false, regenOpen: false, regenHint: '' };
 
-  renderTabItem(id);
   renderContent(id);
-  setTabMode(id, tabMode[id]);
+  setTabMode(id, modo);
   setActiveTab(id);
   updateStatus();
+  cerrarAddMenu();
+}
+
+function toggleAddMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById('addMenu');
+  if (menu) menu.hidden = !menu.hidden;
+}
+function cerrarAddMenu() {
+  const menu = document.getElementById('addMenu');
+  if (menu) menu.hidden = true;
 }
 
 function removeTab(id, e) {
   if (e) e.stopPropagation();
-  if (tabs.length === 1) { showToast('Debe quedar al menos una entrevista.', true); return; }
+  if (tabs.length === 1) { showToast('Debe quedar al menos una pestaña.', true); return; }
   const v = tabVideo[id];
   if (v && v.objectUrl) { try { URL.revokeObjectURL(v.objectUrl); } catch (err) {} }
   tabs = tabs.filter(t => t !== id);
   delete results[id];
   delete tabStatus[id];
   delete tabMode[id];
+  delete tabName[id];
   delete tabVideo[id];
   delete tabUI[id];
-  const item = document.getElementById('tab-item-' + id);
-  if (item) item.remove();
   const content = document.getElementById('content-' + id);
   if (content) content.remove();
   if (activeTabId === id) setActiveTab(tabs[tabs.length - 1]);
   else renderDocTabs();
   updateStatus();
-}
-
-function renderTabItem(id) {
-  const container = document.getElementById('sidebarTabs');
-  const el = document.createElement('div');
-  el.className = 'tab-item';
-  el.id = 'tab-item-' + id;
-  el.innerHTML = `
-    <input type="checkbox" id="check-${id}" title="Incluir en el procesamiento" checked onclick="event.stopPropagation()">
-    <div class="tab-name-wrap" onclick="setActiveTab(${id})">
-      <div class="tab-status-dot" id="dot-${id}"></div>
-      <button class="tab-name-btn" id="tabname-${id}">Pestaña ${id}</button>
-    </div>
-    <button class="tab-close" onclick="removeTab(${id}, event)" title="Cerrar">×</button>
-  `;
-  container.appendChild(el);
 }
 
 // Barra de documentos (estilo Photoshop)
@@ -1317,61 +1348,72 @@ function renderDocTabs() {
   if (!wrap) return;
   wrap.innerHTML = '';
   tabs.forEach(id => {
+    const modo = tabMode[id] || 'transcripcion';
+    const st = tabStatus[id] || 'idle';
     const t = document.createElement('div');
     t.className = 'doc-tab' + (id === activeTabId ? ' active' : '');
-    t.title = tabMode[id] === 'discurso' ? 'Modo discurso' : 'Modo transcripción';
-    const nombre = document.getElementById('tabname-' + id);
-    const label = (nombre && nombre.textContent) || ('Pestaña ' + id);
-    const icono = tabMode[id] === 'discurso' ? 'D' : 'T';
-    t.innerHTML = `<span class="doc-icon">${icono}</span><span class="doc-name">${escapeHtml(label)}</span>
+    t.title = 'Tipo: ' + MODE_LABELS[modo];
+    t.innerHTML = `<span class="tab-status-dot${st !== 'idle' ? ' ' + st : ''}" id="dot-${id}"></span>
+      <span class="doc-icon">${MODE_ICONS[modo]}</span>
+      <span class="doc-name" id="tabname-${id}">${escapeHtml(tabName[id] || nombreInicial(id, modo))}</span>
       <button class="doc-close" title="Cerrar">×</button>`;
     t.onclick = () => setActiveTab(id);
     const closeBtn = t.querySelector('.doc-close');
     closeBtn.onclick = (ev) => { ev.stopPropagation(); removeTab(id, ev); };
     wrap.appendChild(t);
   });
-  const add = document.createElement('button');
-  add.className = 'doc-new';
-  add.title = 'Nueva pestaña';
-  add.textContent = '+';
-  add.onclick = () => addTab();
-  wrap.appendChild(add);
+  // Mantiene visible la pestaña activa cuando la barra se desborda.
+  const act = wrap.querySelector('.doc-tab.active');
+  if (act) {
+    const wb = wrap.getBoundingClientRect();
+    const ab = act.getBoundingClientRect();
+    if (ab.left < wb.left) wrap.scrollLeft -= (wb.left - ab.left) + 8;
+    else if (ab.right > wb.right) wrap.scrollLeft += (ab.right - wb.right) + 8;
+  }
 }
 
 function actualizarNombreTab(id) {
   const modo = tabMode[id] || 'transcripcion';
-  const src = modo === 'discurso'
-    ? document.getElementById('fecha-' + id)?.value?.trim()
-    : document.getElementById('context-' + id)?.value?.trim();
+  let src = '';
+  let automatico = '';
+  if (modo === 'discurso') {
+    src = (document.getElementById('fecha-' + id)?.value || '').trim();
+    automatico = fechaHoyAR();
+  } else if (modo === 'reporte') {
+    src = (document.getElementById('reporte-' + id)?.value || '').trim();
+  } else {
+    src = (document.getElementById('context-' + id)?.value || '').trim();
+  }
+
+  // No renombramos con el valor precargado por defecto (la fecha de hoy).
+  if (src && src !== automatico) {
+    const corto = src.split(/[,.\n]/)[0].replace(/\s+/g, ' ').trim().substring(0, 22).trim();
+    tabName[id] = corto || nombreInicial(id, modo);
+  }
   const btn = document.getElementById('tabname-' + id);
-  if (btn && src) {
-    const corto = src.split(/[,.\n]/)[0].trim().substring(0, 22);
-    btn.textContent = corto || 'Pestaña ' + id;
+  if (btn) {
+    btn.textContent = tabName[id] || nombreInicial(id, modo);
     btn.title = src.substring(0, 80);
   }
-  renderDocTabs();
 }
 
 function setTabMode(id, modo) {
   tabMode[id] = modo;
-  document.getElementById('modebtn-trans-' + id)?.classList.toggle('active', modo === 'transcripcion');
-  document.getElementById('modebtn-discurso-' + id)?.classList.toggle('active', modo === 'discurso');
-  const t = document.getElementById('modo-transcripcion-' + id);
-  const d = document.getElementById('modo-discurso-' + id);
-  if (t) t.style.display = (modo === 'transcripcion') ? '' : 'none';
-  if (d) d.style.display = (modo === 'discurso') ? '' : 'none';
-  // Si el editor de prompt está abierto, mostramos el prompt del modo elegido
-  if (document.getElementById('promptEditor').classList.contains('open')) {
-    document.getElementById('promptModeSel').value = modo;
-    loadPromptForMode();
-  }
+  ['transcripcion', 'discurso', 'reporte'].forEach(m => {
+    const el = document.getElementById('modo-' + m + '-' + id);
+    if (el) el.style.display = (m === modo) ? '' : 'none';
+  });
   const res = document.getElementById('resultado-' + id);
   if (res) {
     const r = results[id];
     res.style.display = (r && r.modo === modo) ? 'block' : 'none';
   }
-  const hint = document.querySelector('#content-' + id + ' .mode-hint');
-  if (hint) hint.textContent = 'ahora por defecto: ' + (modoPorDefecto() === 'discurso' ? 'Discurso' : 'Transcripción');
+  const tipo = document.querySelector('#content-' + id + ' .tab-type b');
+  if (tipo) tipo.textContent = MODE_LABELS[modo];
+  if (id === activeTabId) syncPromptLabel(modo);
+  if (id === activeTabId && document.getElementById('promptEditor')?.classList.contains('open')) {
+    mostrarPromptModo(modo);
+  }
   actualizarNombreTab(id);
   renderDocTabs();
 }
@@ -1379,24 +1421,357 @@ function setTabMode(id, modo) {
 function setActiveTab(id) {
   activeTabId = id;
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-  document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
   document.getElementById('content-' + id)?.classList.add('active');
-  document.getElementById('tab-item-' + id)?.classList.add('active');
   renderDocTabs();
+  syncPromptLabel(tabMode[id] || 'transcripcion');
+  if (document.getElementById('promptEditor')?.classList.contains('open')) {
+    mostrarPromptModo(tabMode[id] || 'transcripcion');
+  }
 }
 
 function setTabStatus(id, status) {
   tabStatus[id] = status;
   const dot = document.getElementById('dot-' + id);
-  if (!dot) return;
-  dot.className = 'tab-status-dot';
-  if (status !== 'idle') dot.classList.add(status);
+  if (dot) dot.className = 'tab-status-dot' + (status !== 'idle' ? ' ' + status : '');
+  renderDocTabs();
 }
 
 function toggleTransporte(id) {
   const normal = document.getElementById('transporteNormal-' + id);
   const wrap = document.getElementById('transporteProblemasWrap-' + id);
   if (normal && wrap) wrap.classList.toggle('hidden', normal.checked);
+}
+
+// ── IMAGEN DEL CLIMA (Posadas – Encarnación) ──
+// Se dibuja en canvas: sin librerías externas, tipografía IBM Plex de Google Fonts
+// y emojis representativos en lugar de imágenes.
+const CLIMA_CIUDADES = {
+  P: { nombre: 'Posadas', lat: -27.3671, lon: -55.8961, tz: 'America/Argentina/Cordoba' },
+  E: { nombre: 'Encarnación', lat: -27.3306, lon: -55.8667, tz: 'America/Asuncion' }
+};
+
+// Códigos WMO de Open-Meteo -> emoji + descripción
+const CLIMA_WMO = {
+  0: ['☀️', 'Despejado'],
+  1: ['🌤️', 'Mayormente despejado'],
+  2: ['⛅', 'Parcialmente nublado'],
+  3: ['☁️', 'Nublado'],
+  45: ['🌫️', 'Niebla'],
+  48: ['🌫️', 'Niebla con escarcha'],
+  51: ['🌦️', 'Llovizna leve'],
+  53: ['🌦️', 'Llovizna'],
+  55: ['🌧️', 'Llovizna intensa'],
+  61: ['🌧️', 'Lluvia leve'],
+  63: ['🌧️', 'Lluvia'],
+  65: ['🌧️', 'Lluvia fuerte'],
+  66: ['🌧️', 'Lluvia helada'],
+  67: ['🌧️', 'Lluvia helada fuerte'],
+  71: ['🌨️', 'Nieve leve'],
+  73: ['🌨️', 'Nieve'],
+  75: ['🌨️', 'Nieve fuerte'],
+  77: ['🌨️', 'Granos de nieve'],
+  80: ['🌦️', 'Chaparrones leves'],
+  81: ['🌧️', 'Chaparrones'],
+  82: ['⛈️', 'Chaparrones fuertes'],
+  85: ['🌨️', 'Chaparrones de nieve'],
+  86: ['🌨️', 'Chaparrones de nieve fuertes'],
+  95: ['⛈️', 'Tormenta'],
+  96: ['⛈️', 'Tormenta con granizo'],
+  99: ['⛈️', 'Tormenta con granizo fuerte']
+};
+
+function toggleClimaPanel(id) {
+  const t = document.getElementById('climaToggle-' + id);
+  const p = document.getElementById('climaPanel-' + id);
+  if (!t || !p) return;
+  t.classList.toggle('open');
+  p.classList.toggle('open');
+}
+
+function setValor(id, valor) {
+  const el = document.getElementById(id);
+  if (el) el.value = valor;
+}
+
+async function traerClima(id) {
+  try {
+    const claves = Object.keys(CLIMA_CIUDADES);
+    const res = await Promise.all(claves.map(k => {
+      const c = CLIMA_CIUDADES[k];
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}`
+        + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code'
+        + '&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max'
+        + '&forecast_days=1&timezone=' + encodeURIComponent(c.tz);
+      return fetch(url).then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+    }));
+
+    claves.forEach((k, i) => {
+      const j = res[i] || {};
+      const cur = j.current || {};
+      const daily = j.daily || {};
+      const code = cur.weather_code != null ? cur.weather_code : (daily.weather_code && daily.weather_code[0]);
+      const w = CLIMA_WMO[code] || ['⛅', ''];
+
+      if (cur.temperature_2m != null) setValor('climaTemp' + k + '-' + id, Math.round(cur.temperature_2m));
+      if (daily.temperature_2m_min && daily.temperature_2m_min[0] != null) setValor('climaMin' + k + '-' + id, Math.round(daily.temperature_2m_min[0]));
+      if (daily.temperature_2m_max && daily.temperature_2m_max[0] != null) setValor('climaMax' + k + '-' + id, Math.round(daily.temperature_2m_max[0]));
+      setValor('climaEmoji' + k + '-' + id, w[0]);
+      setValor('climaCond' + k + '-' + id, w[1]);
+    });
+
+    const p = res[0] || {};
+    const cur = p.current || {};
+    const partes = [];
+    if (cur.apparent_temperature != null) partes.push('Sensación ' + Math.round(cur.apparent_temperature) + '°');
+    if (cur.relative_humidity_2m != null) partes.push('Humedad ' + Math.round(cur.relative_humidity_2m) + '%');
+    if (cur.wind_speed_10m != null) partes.push('Viento ' + Math.round(cur.wind_speed_10m) + ' km/h');
+    const pp = p.daily && p.daily.precipitation_probability_max && p.daily.precipitation_probability_max[0];
+    if (pp != null) partes.push('Lluvia ' + pp + '%');
+    if (partes.length) setValor('climaDetalle-' + id, partes.join(' · '));
+
+    refrescarClima(id);
+    showToast('Clima de hoy cargado (Open-Meteo). Revisá los datos y generá la imagen.');
+    return res;
+  } catch (e) {
+    console.error(e);
+    showToast('No se pudo traer el clima (¿sin conexión?). Cargá los datos a mano.', true);
+    return null;
+  }
+}
+
+function refrescarClima(id) {
+  const prev = document.getElementById('climaPreview-' + id);
+  if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
+}
+
+function fuentePlex(tam, peso) {
+  return (peso || 400) + ' ' + tam + 'px "IBM Plex Sans", system-ui, sans-serif';
+}
+function fuentePlexMono(tam, peso) {
+  return (peso || 400) + ' ' + tam + 'px "IBM Plex Mono", ui-monospace, monospace';
+}
+
+function hexARGB(hex) {
+  let h = String(hex || '').replace('#', '').trim();
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16);
+  if (isNaN(n) || h.length !== 6) return { r: 11, g: 14, b: 12 };
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+function fondoEsClaro(hex) {
+  const c = hexARGB(hex);
+  return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255 > 0.55;
+}
+function conAlfa(rgb, a) {
+  return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+}
+
+async function cargarFuentesPlex() {
+  if (!document.fonts || !document.fonts.load) return;
+  try {
+    await Promise.all([
+      document.fonts.load('700 64px "IBM Plex Sans"'),
+      document.fonts.load('600 30px "IBM Plex Sans"'),
+      document.fonts.load('400 34px "IBM Plex Sans"'),
+      document.fonts.load('500 24px "IBM Plex Mono"'),
+      document.fonts.load('400 26px "IBM Plex Mono"')
+    ]);
+  } catch (e) { /* si falla, se usa la fuente de respaldo */ }
+}
+
+function ajustarFuente(ctx, text, maxWidth, base, min, peso) {
+  let size = base;
+  ctx.font = fuentePlex(size, peso);
+  while (size > min && ctx.measureText(text).width > maxWidth) {
+    size -= 2;
+    ctx.font = fuentePlex(size, peso);
+  }
+  return size;
+}
+
+function envolverTexto(ctx, text, maxWidth) {
+  const palabras = String(text || '').split(/\s+/).filter(Boolean);
+  const lineas = [];
+  let actual = '';
+  palabras.forEach(p => {
+    const prueba = actual ? actual + ' ' + p : p;
+    if (actual && ctx.measureText(prueba).width > maxWidth) {
+      lineas.push(actual);
+      actual = p;
+    } else {
+      actual = prueba;
+    }
+  });
+  if (actual) lineas.push(actual);
+  return lineas;
+}
+
+async function generarImagenClima(id, silent) {
+  const tempP = (document.getElementById('climaTempP-' + id)?.value || '').trim();
+  const tempE = (document.getElementById('climaTempE-' + id)?.value || '').trim();
+  if (tempP === '' || tempE === '') {
+    if (!silent) showToast('Cargá al menos la temperatura actual de Posadas y Encarnación.', true);
+    return false;
+  }
+
+  const canvas = document.getElementById('climaCanvas-' + id);
+  if (!canvas) return false;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if (!silent) showToast('Este navegador no permite dibujar la imagen.', true);
+    return false;
+  }
+
+  await cargarFuentesPlex();
+
+  const val = (suffix) => (document.getElementById('clima' + suffix + '-' + id)?.value || '').trim();
+  const datos = {
+    fondo: val('Fondo') || '#0b0e0c',
+    acento: val('Acento') || '#00e60f',
+    fecha: fechaHoyAR(),
+    emojiP: val('EmojiP') || '⛅',
+    condP: val('CondP') || 'Sin datos',
+    tempP: tempP,
+    minP: val('MinP') || '—',
+    maxP: val('MaxP') || '—',
+    emojiE: val('EmojiE') || '⛅',
+    condE: val('CondE') || 'Sin datos',
+    tempE: tempE,
+    minE: val('MinE') || '—',
+    maxE: val('MaxE') || '—',
+    detalle: val('Detalle')
+  };
+
+  const W = canvas.width || 1080;
+  const H = canvas.height || 1350;
+  const texto = fondoEsClaro(datos.fondo) ? '#0b0e0c' : '#f7faf8';
+  const rgbTexto = hexARGB(texto);
+  const pad = 84;
+
+  // Fondo plano + barra de acento
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = datos.fondo;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = datos.acento;
+  ctx.fillRect(0, 0, 16, H);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // Encabezado
+  ctx.fillStyle = datos.acento;
+  ctx.font = fuentePlexMono(24, 500);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '8px';
+  ctx.fillText('CLIMA DE LA JORNADA', pad, 132);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = texto;
+  const titulo = 'Posadas ⇄ Encarnación';
+  ajustarFuente(ctx, titulo, W - pad * 2, 64, 40, 700);
+  ctx.fillText(titulo, pad, 222);
+
+  ctx.fillStyle = conAlfa(rgbTexto, .62);
+  ctx.font = fuentePlexMono(28, 400);
+  ctx.fillText(datos.fecha, pad, 276);
+
+  ctx.strokeStyle = conAlfa(rgbTexto, .18);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(pad, 318);
+  ctx.lineTo(W - pad, 318);
+  ctx.stroke();
+
+  // Dos bloques: Posadas y Encarnación
+  const bloques = [
+    { y: 360, emoji: datos.emojiP, ciudad: 'POSADAS', pais: 'Argentina', temp: datos.tempP, min: datos.minP, max: datos.maxP, cond: datos.condP },
+    { y: 760, emoji: datos.emojiE, ciudad: 'ENCARNACIÓN', pais: 'Paraguay', temp: datos.tempE, min: datos.minE, max: datos.maxE, cond: datos.condE }
+  ];
+
+  bloques.forEach((b, i) => {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = texto;
+    ctx.font = '150px "IBM Plex Sans", "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText(b.emoji, 175, b.y + 168);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = datos.acento;
+    ctx.font = fuentePlexMono(30, 500);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.fillText(b.ciudad, 330, b.y + 40);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+    ctx.fillStyle = conAlfa(rgbTexto, .6);
+    ctx.font = fuentePlexMono(22, 400);
+    ctx.fillText(b.pais, 330, b.y + 76);
+
+    ctx.fillStyle = texto;
+    ctx.font = fuentePlex(140, 700);
+    ctx.fillText(b.temp + '°', 322, b.y + 210);
+
+    ctx.fillStyle = conAlfa(rgbTexto, .72);
+    ctx.font = fuentePlex(30, 600);
+    ctx.fillText('Mín ' + b.min + '°   ·   Máx ' + b.max + '°', 330, b.y + 264);
+
+    ctx.fillStyle = conAlfa(rgbTexto, .85);
+    ctx.font = fuentePlex(34, 400);
+    ctx.fillText(b.cond, 330, b.y + 318);
+
+    if (i === 0) {
+      ctx.strokeStyle = conAlfa(rgbTexto, .12);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pad, b.y + 356);
+      ctx.lineTo(W - pad, b.y + 356);
+      ctx.stroke();
+    }
+  });
+
+  // Detalle extra (máximo 2 líneas)
+  if (datos.detalle) {
+    ctx.fillStyle = conAlfa(rgbTexto, .66);
+    ctx.font = fuentePlexMono(26, 400);
+    const lineas = envolverTexto(ctx, datos.detalle, W - pad * 2).slice(0, 2);
+    lineas.forEach((l, i) => ctx.fillText(l, pad, 1180 + i * 38));
+  }
+
+  // Pie
+  ctx.fillStyle = conAlfa(rgbTexto, .55);
+  ctx.font = fuentePlexMono(24, 400);
+  ctx.fillText('fronteraactiva.com', pad, 1302);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = datos.acento;
+  ctx.font = fuentePlexMono(24, 500);
+  ctx.fillText('COOKE', W - pad, 1302);
+
+  const prev = document.getElementById('climaPreview-' + id);
+  if (prev) prev.style.display = 'block';
+  const dl = document.getElementById('climaDescargar-' + id);
+  if (dl) dl.disabled = false;
+
+  if (!silent) showToast('Imagen generada. Podés descargarla en PNG.');
+  return true;
+}
+
+function descargarImagenClima(id) {
+  const canvas = document.getElementById('climaCanvas-' + id);
+  if (!canvas || typeof canvas.toBlob !== 'function') {
+    showToast('No se pudo preparar el PNG.', true);
+    return;
+  }
+  canvas.toBlob(blob => {
+    if (!blob) { showToast('No se pudo generar el PNG.', true); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'clima_frontera_' + new Date().toISOString().slice(0, 10) + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }, 'image/png');
 }
 
 // ── CONTENIDO DE CADA PESTAÑA ──
@@ -1406,11 +1781,7 @@ function renderContent(id) {
   div.className = 'tab-content';
   div.id = 'content-' + id;
   div.innerHTML = `
-    <div class="mode-switch">
-      <button class="mode-btn" id="modebtn-trans-${id}" onclick="setTabMode(${id}, 'transcripcion')">Transcripción</button>
-      <button class="mode-btn" id="modebtn-discurso-${id}" onclick="setTabMode(${id}, 'discurso')">Discurso</button>
-      <span class="mode-hint"></span>
-    </div>
+    <div class="tab-type">Tipo: <b>Transcripción</b></div>
 
     <!-- MODO TRANSCRIPCIÓN -->
     <div id="modo-transcripcion-${id}">
@@ -1510,6 +1881,113 @@ function renderContent(id) {
 
       <div class="actions-bar">
         <button class="btn btn-primary" onclick="procesarTab(${id})">▶ Generar discurso</button>
+      </div>
+    </div>
+
+    <!-- MODO REPORTE -->
+    <div id="modo-reporte-${id}" style="display:none">
+      <div class="field">
+        <label>Información base — datos, declaraciones, cifras, fuentes</label>
+        <textarea id="reporte-${id}" rows="14" placeholder="Pegá acá toda la información sobre el estado de la frontera Posadas–Encarnación: qué pasó, quién dijo qué, cifras, horarios, fuentes…" oninput="actualizarNombreTab(${id})"></textarea>
+      </div>
+
+      <div class="actions-bar">
+        <button class="btn btn-primary" onclick="procesarTab(${id})">▶ Generar nota</button>
+      </div>
+
+      <button class="video-toggle" id="climaToggle-${id}" onclick="toggleClimaPanel(${id})">
+        <span class="arrow">›</span> Imagen del clima de la jornada
+      </button>
+      <div class="video-panel" id="climaPanel-${id}">
+        <div class="clima-grid">
+          <div class="clima-city">
+            <h4>Posadas, Argentina 🇦🇷</h4>
+            <div class="form-grid two">
+              <div class="field">
+                <label>Actual (°C)</label>
+                <input type="number" id="climaTempP-${id}" placeholder="27" oninput="refrescarClima(${id})">
+              </div>
+              <div class="field">
+                <label>Emoji</label>
+                <input type="text" id="climaEmojiP-${id}" value="⛅" maxlength="8" oninput="refrescarClima(${id})">
+              </div>
+            </div>
+            <div class="form-grid two">
+              <div class="field">
+                <label>Mínima (°C)</label>
+                <input type="number" id="climaMinP-${id}" placeholder="16" oninput="refrescarClima(${id})">
+              </div>
+              <div class="field">
+                <label>Máxima (°C)</label>
+                <input type="number" id="climaMaxP-${id}" placeholder="29" oninput="refrescarClima(${id})">
+              </div>
+            </div>
+            <div class="field">
+              <label>Condición</label>
+              <input type="text" id="climaCondP-${id}" placeholder="Parcialmente nublado" oninput="refrescarClima(${id})">
+            </div>
+          </div>
+
+          <div class="clima-city">
+            <h4>Encarnación, Paraguay 🇵🇾</h4>
+            <div class="form-grid two">
+              <div class="field">
+                <label>Actual (°C)</label>
+                <input type="number" id="climaTempE-${id}" placeholder="28" oninput="refrescarClima(${id})">
+              </div>
+              <div class="field">
+                <label>Emoji</label>
+                <input type="text" id="climaEmojiE-${id}" value="🌤️" maxlength="8" oninput="refrescarClima(${id})">
+              </div>
+            </div>
+            <div class="form-grid two">
+              <div class="field">
+                <label>Mínima (°C)</label>
+                <input type="number" id="climaMinE-${id}" placeholder="17" oninput="refrescarClima(${id})">
+              </div>
+              <div class="field">
+                <label>Máxima (°C)</label>
+                <input type="number" id="climaMaxE-${id}" placeholder="30" oninput="refrescarClima(${id})">
+              </div>
+            </div>
+            <div class="field">
+              <label>Condición</label>
+              <input type="text" id="climaCondE-${id}" placeholder="Mayormente despejado" oninput="refrescarClima(${id})">
+            </div>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:10px">
+          <label>Detalle extra</label>
+          <input type="text" id="climaDetalle-${id}" placeholder="Humedad 64% · Viento 12 km/h · Prob. de lluvia 20%" oninput="refrescarClima(${id})">
+        </div>
+
+        <div class="form-grid two">
+          <div class="field">
+            <label>Color de fondo</label>
+            <div class="color-field">
+              <input type="color" id="climaFondo-${id}" value="#0b0e0c" oninput="refrescarClima(${id})">
+              <span class="mono-note">fondo de la tarjeta</span>
+            </div>
+          </div>
+          <div class="field">
+            <label>Color de acento</label>
+            <div class="color-field">
+              <input type="color" id="climaAcento-${id}" value="#00e60f" oninput="refrescarClima(${id})">
+              <span class="mono-note">temperaturas y detalles</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions-bar" style="margin-bottom:0">
+          <button class="btn btn-sm" onclick="traerClima(${id})">↻ Traer clima de hoy</button>
+          <button class="btn btn-sm btn-primary" onclick="generarImagenClima(${id})">▣ Generar imagen</button>
+          <button class="btn btn-sm" id="climaDescargar-${id}" onclick="descargarImagenClima(${id})" disabled>↓ PNG</button>
+        </div>
+        <div class="clima-preview" id="climaPreview-${id}" style="display:none">
+          <canvas id="climaCanvas-${id}" width="1080" height="1350"></canvas>
+        </div>
+        <p class="mono-note" style="margin-top:8px;line-height:1.6">Tipografía IBM Plex (Google Fonts). Los íconos de la tarjeta son emojis: cambialos por ☀️ 🌧️ ⛈️ 🌫️ según el pronóstico.</p>
       </div>
     </div>
 
@@ -1655,10 +2133,9 @@ function limpiarVideo(id, silent) {
 }
 
 // ── PROCESAMIENTO ──
-async function procesarSeleccionadas() {
+async function procesarTodas() {
   if (processing) { showToast('Ya hay un procesamiento en curso.', true); return; }
-  const soloSel = document.getElementById('chkSoloSeleccionadas').checked;
-  const ids = tabs.filter(id => soloSel ? document.getElementById('check-' + id)?.checked : true);
+  const ids = tabs.slice();
   if (!ids.length) { showToast('No hay pestañas para procesar.', true); return; }
   processing = true;
   const btn = document.getElementById('btnProcesar');
@@ -1690,6 +2167,11 @@ async function procesarTab(id, batch) {
     systemPrompt = getPromptFor('discurso');
     userContent = armarContextoDiscurso(id);
     if (!userContent) { showToast('Completá al menos la fecha y la temperatura.', true); return; }
+  } else if (modo === 'reporte') {
+    const info = (document.getElementById('reporte-' + id).value || '').trim();
+    if (!info) { showToast('Falta la información base del reporte.', true); return; }
+    systemPrompt = getPromptFor('reporte');
+    userContent = `INFORMACIÓN BASE DEL REPORTE (frontera Posadas–Encarnación):\n\n${info}`;
   } else {
     const transcripcion = document.getElementById('transcripcion-' + id).value.trim();
     const contexto = document.getElementById('context-' + id).value.trim();
@@ -1705,14 +2187,14 @@ async function procesarTab(id, batch) {
   setActiveTab(id);
 
   try {
-    const texto = await callDeepSeek(systemPrompt, userContent, modo === 'transcripcion');
+    const texto = await callDeepSeek(systemPrompt, userContent, modo !== 'discurso');
 
     if (modo === 'discurso') {
       results[id] = { modo: 'discurso', texto, timestamp: Date.now() };
     } else {
       const json = parseJSONSeguro(texto);
       if (!json) throw new Error('La respuesta no es JSON válido.');
-      results[id] = { modo: 'transcripcion', json, timestamp: Date.now() };
+      results[id] = { modo: modo, json, timestamp: Date.now() };
     }
     tabUI[id] = tabUI[id] || { editTitles: false, regenOpen: false, regenHint: '' };
     tabUI[id].editTitles = false;
@@ -1889,13 +2371,6 @@ function updateStatus() {
   if (ia) {
     const hasKey = (document.getElementById('apiKey').value || '').trim().length > 10;
     ia.textContent = hasKey ? 'IA: clave local' : 'IA: Netlify (DEEPSEEK)';
-  }
-  const modo = modoPorDefecto();
-  const msg = document.getElementById('statusMsg');
-  if (msg && !processing) {
-    msg.textContent = modo === 'discurso'
-      ? 'Modo por defecto: Discurso (00–09 h AR)'
-      : 'Modo por defecto: Transcripción';
   }
 }
 
@@ -2213,7 +2688,7 @@ async function copiarTexto(texto, btn) {
 // ── EXPORTAR / IMPORTAR ──
 function datosTab(id) {
   const modo = tabMode[id] || 'transcripcion';
-  const d = { id, modo, nombre: document.getElementById('tabname-' + id)?.textContent || '', resultado: results[id] || null };
+  const d = { id, modo, nombre: tabName[id] || document.getElementById('tabname-' + id)?.textContent || '', resultado: results[id] || null };
   if (modo === 'discurso') {
     d.discurso = {
       fecha: document.getElementById('fecha-' + id).value,
@@ -2224,6 +2699,16 @@ function datosTab(id) {
       tiempoEP: document.getElementById('tiempoEP-' + id).value,
       efemerides: document.getElementById('efemerides-' + id).checked,
       notas: document.getElementById('notas-' + id).value
+    };
+  } else if (modo === 'reporte') {
+    const v = (suffix) => document.getElementById('clima' + suffix + '-' + id)?.value || '';
+    d.reporte = {
+      texto: document.getElementById('reporte-' + id).value,
+      clima: {
+        tempP: v('TempP'), minP: v('MinP'), maxP: v('MaxP'), condP: v('CondP'), emojiP: v('EmojiP'),
+        tempE: v('TempE'), minE: v('MinE'), maxE: v('MaxE'), condE: v('CondE'), emojiE: v('EmojiE'),
+        detalle: v('Detalle'), fondo: v('Fondo'), acento: v('Acento')
+      }
     };
   } else {
     d.contexto = document.getElementById('context-' + id).value;
@@ -2279,8 +2764,11 @@ function importarJSON(ev) {
       addTab();
       const id = tabs[tabs.length - 1];
       // Compatibilidad con exportaciones viejas (solo texto)
-      const modo = (d.modo === 'discurso' || d.discurso) ? 'discurso' : 'transcripcion';
+      const modo = (d.modo === 'discurso' || d.discurso) ? 'discurso'
+        : (d.modo === 'reporte' || d.reporte) ? 'reporte'
+        : 'transcripcion';
       setTabMode(id, modo);
+      tabName[id] = d.nombre || nombreInicial(id, modo);
 
       if (modo === 'discurso') {
         const dis = d.discurso || {};
@@ -2295,6 +2783,19 @@ function importarJSON(ev) {
         if (dis.tiempoEP != null) document.getElementById('tiempoEP-' + id).value = dis.tiempoEP;
         if (dis.efemerides === false) document.getElementById('efemerides-' + id).checked = false;
         if (dis.notas) document.getElementById('notas-' + id).value = dis.notas;
+      } else if (modo === 'reporte') {
+        const rep = d.reporte || {};
+        const cli = rep.clima || {};
+        if (rep.texto) document.getElementById('reporte-' + id).value = rep.texto;
+        const map = {
+          TempP: 'tempP', MinP: 'minP', MaxP: 'maxP', CondP: 'condP', EmojiP: 'emojiP',
+          TempE: 'tempE', MinE: 'minE', MaxE: 'maxE', CondE: 'condE', EmojiE: 'emojiE',
+          Detalle: 'detalle', Fondo: 'fondo', Acento: 'acento'
+        };
+        Object.keys(map).forEach(k => {
+          const val = cli[map[k]];
+          if (val != null && val !== '') setValor('clima' + k + '-' + id, val);
+        });
       } else {
         if (d.contexto) document.getElementById('context-' + id).value = d.contexto;
         if (d.transcripcion) document.getElementById('transcripcion-' + id).value = d.transcripcion;
@@ -2314,11 +2815,8 @@ function importarJSON(ev) {
       actualizarNombreTab(id);
       // Respetamos el nombre guardado en el archivo exportado.
       if (d.nombre) {
-        const btnNombre = document.getElementById('tabname-' + id);
-        if (btnNombre) {
-          btnNombre.textContent = d.nombre;
-          btnNombre.title = d.nombre;
-        }
+        tabName[id] = d.nombre;
+        renderDocTabs();
       }
     });
 
