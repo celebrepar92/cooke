@@ -1,0 +1,19 @@
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Proxy hacia la función que usa la env var DEEPSEEK
+[[redirects]]
+  from = "/api/deepseek"
+  to = "/.netlify/functions/deepseek"
+  status = 200
+  force = true
+
+# Fallback SPA (no interfiere con /.netlify/* ni con archivos existentes)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
