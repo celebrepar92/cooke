@@ -777,6 +777,8 @@
 // ── CONFIG ──
 const MODEL = 'deepseek-chat';
 const ENDPOINT_PROXY = '/api/deepseek'; // Netlify Function que usa la env var DEEPSEEK
+const ENDPOINT_FUNC = '/.netlify/functions/deepseek'; // ruta canónica de la función
+let proxyPath = ENDPOINT_PROXY; // se corrige sola si el rewrite no está en el deploy
 const ENDPOINT_DIRECTO = 'https://api.deepseek.com/chat/completions';
 const TZ = 'America/Argentina/Buenos_Aires';
 
@@ -2217,18 +2219,29 @@ function armarContextoDiscurso(id) {
 }
 
 // ── LLAMADA A DEEPSEEK ──
+// Si el deploy no trae el rewrite de netlify.toml, /api/deepseek devuelve 404:
+// en ese caso se reintenta contra la ruta canónica de la función y se recuerda.
+async function enviarAlProxy(headers, payload) {
+  let resp = await fetch(proxyPath, { method: 'POST', headers, body: payload });
+  if (resp.status === 404 && proxyPath !== ENDPOINT_FUNC) {
+    const alt = await fetch(ENDPOINT_FUNC, { method: 'POST', headers, body: payload });
+    if (alt.status !== 404) {
+      proxyPath = ENDPOINT_FUNC;
+      return alt;
+    }
+  }
+  return resp;
+}
+
 async function callDeepSeek(systemPrompt, userContent, jsonMode) {
   const keyLocal = (document.getElementById('apiKey').value || '').trim();
   const headers = { 'Content-Type': 'application/json' };
-  let url;
 
   if (keyLocal) {
     // Fallback local: clave cargada a mano en la barra superior.
-    url = ENDPOINT_DIRECTO;
     headers['Authorization'] = 'Bearer ' + keyLocal;
   } else {
     // Producción: Netlify Function, que usa la env var DEEPSEEK del sitio.
-    url = ENDPOINT_PROXY;
     const tk = await asegurarToken();
     if (tk) headers['Authorization'] = 'Bearer ' + tk;
   }
@@ -2245,14 +2258,15 @@ async function callDeepSeek(systemPrompt, userContent, jsonMode) {
   if (jsonMode) body.response_format = { type: 'json_object' };
 
   const payload = JSON.stringify(body);
-  let resp = await fetch(url, { method: 'POST', headers, body: payload });
+  const esProxy = !keyLocal;
+  let resp = esProxy ? await enviarAlProxy(headers, payload) : await fetch(ENDPOINT_DIRECTO, { method: 'POST', headers, body: payload });
 
   // Token vencido: refrescamos y reintentamos una sola vez.
-  if (resp.status === 401 && url === ENDPOINT_PROXY) {
+  if (resp.status === 401 && esProxy) {
     const tk = await refrescarToken(leerSesion());
     if (tk) {
       headers['Authorization'] = 'Bearer ' + tk;
-      resp = await fetch(url, { method: 'POST', headers, body: payload });
+      resp = await enviarAlProxy(headers, payload);
     } else if (window._identityOn) {
       setGate(true);
       notaLogin('Tu sesión venció. Ingresá de nuevo para continuar.', true);
@@ -2268,7 +2282,7 @@ async function callDeepSeek(systemPrompt, userContent, jsonMode) {
       try { detalle = await resp.text(); } catch (e2) { detalle = ''; }
     }
     if (resp.status === 404) {
-      detalle = 'No se encontró /api/deepseek. Verificá netlify.toml y netlify/functions/deepseek.mjs en el deploy.';
+      detalle = 'La función no está publicada: no responden /api/deepseek ni /.netlify/functions/deepseek. Volvé a desplegar con funciones (push a main o netlify deploy --build --prod) y confirmá que exista netlify/functions/deepseek.mjs.';
     } else if (resp.status === 401 || resp.status === 403) {
       detalle = 'Sesión vencida, clave inválida o DEEPSEEK sin configurar. ' + detalle;
     }

@@ -3,7 +3,9 @@
 
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 
-export const config = { path: '/api/deepseek' };
+// Sin `config.path` a propósito: la función se sirve en
+// /.netlify/functions/deepseek y netlify.toml la publica como /api/deepseek.
+// Declarar acá un path propio choca con ese rewrite y termina en 404.
 
 function corsHeaders() {
   return {
@@ -40,6 +42,21 @@ export default async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders() });
   }
+
+  // Health check: abrir /api/deepseek en el navegador confirma que el deploy
+  // incluye la función y que la variable DEEPSEEK está cargada.
+  if (req.method === 'GET') {
+    return new Response(JSON.stringify({
+      ok: true,
+      funcion: 'deepseek',
+      claveConfigurada: !!process.env.DEEPSEEK,
+      identityActiva: !!process.env.URL
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', ...corsHeaders() }
+    });
+  }
+
   if (req.method !== 'POST') {
     return jsonError('Método no permitido', 405);
   }
