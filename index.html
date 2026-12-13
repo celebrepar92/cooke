@@ -387,7 +387,8 @@
   .field > .mono-note { display: block; margin-top: 5px; }
 
   /* ── DEMORAS DEL PUENTE (puenty.com.ar) ── */
-  .puente-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .puente-row, .mini-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .mini-row { margin-top: 6px; }
   .puente-link {
     font: 9px var(--mono); letter-spacing: .04em; color: var(--text-2);
     text-decoration: none; border-bottom: 1px dotted var(--line); padding-bottom: 1px;
@@ -1327,6 +1328,8 @@ function removeTab(id, e) {
   delete tabName[id];
   delete tabVideo[id];
   delete tabUI[id];
+  delete puenteCargado[id];
+  delete discursoAuto[id];
   const content = document.getElementById('content-' + id);
   if (content) content.remove();
   if (activeTabId === id) setActiveTab(tabs[tabs.length - 1]);
@@ -1416,6 +1419,8 @@ function setTabMode(id, modo) {
   }
   actualizarNombreTab(id);
   renderDocTabs();
+  // Al abrir el modo discurso se cargan solos la temperatura y las demoras.
+  if (modo === 'discurso') autocompletarDiscurso(id);
 }
 
 function setActiveTab(id) {
@@ -1427,6 +1432,7 @@ function setActiveTab(id) {
   if (document.getElementById('promptEditor')?.classList.contains('open')) {
     mostrarPromptModo(tabMode[id] || 'transcripcion');
   }
+  if (tabMode[id] === 'discurso') autocompletarDiscurso(id);
 }
 
 function setTabStatus(id, status) {
@@ -1516,20 +1522,26 @@ function setValor(id, valor) {
   if (el) el.value = valor;
 }
 
+// Consulta Open-Meteo para Posadas y Encarnación (sin clave y con CORS).
+async function pedirClimaCiudades() {
+  const claves = Object.keys(CLIMA_CIUDADES);
+  return Promise.all(claves.map(k => {
+    const c = CLIMA_CIUDADES[k];
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}`
+      + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code'
+      + '&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max'
+      + '&forecast_days=1&timezone=' + encodeURIComponent(c.tz);
+    return fetch(url).then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }));
+}
+
 async function traerClima(id) {
   try {
     const claves = Object.keys(CLIMA_CIUDADES);
-    const res = await Promise.all(claves.map(k => {
-      const c = CLIMA_CIUDADES[k];
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}`
-        + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code'
-        + '&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max'
-        + '&forecast_days=1&timezone=' + encodeURIComponent(c.tz);
-      return fetch(url).then(r => {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      });
-    }));
+    const res = await pedirClimaCiudades();
 
     claves.forEach((k, i) => {
       const j = res[i] || {};
@@ -1568,6 +1580,83 @@ async function traerClima(id) {
 function refrescarClima(id) {
   const prev = document.getElementById('climaPreview-' + id);
   if (prev && prev.style.display !== 'none') generarImagenClima(id, true);
+}
+
+// ── CLIMA DEL DISCURSO ──
+// Temperatura de Posadas (la que pide el discurso) y el detalle para las notas.
+const CLIMA_NOTA_MARCA = 'Clima (Open-Meteo';
+
+// Reemplaza (o agrega) la línea de clima sin tocar lo que escribió el usuario.
+function ponerNotaClima(id, texto) {
+  const ta = document.getElementById('notas-' + id);
+  if (!ta) return;
+  const lineas = (ta.value || '').split('\n');
+  const idx = lineas.findIndex(l => l.trim().startsWith(CLIMA_NOTA_MARCA));
+  if (idx >= 0) {
+    lineas[idx] = texto;
+    ta.value = lineas.join('\n');
+    return;
+  }
+  const base = (ta.value || '').replace(/\s+$/, '');
+  ta.value = base ? base + '\n' + texto : texto;
+}
+
+async function traerClimaDiscurso(id, silencioso) {
+  const btn = document.getElementById('climaBtn-' + id);
+  const nota = document.getElementById('climaNota-' + id);
+  const textoBoton = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Consultando clima…'; }
+  if (nota) nota.classList.remove('err');
+  try {
+    const res = await pedirClimaCiudades();
+    const claves = Object.keys(CLIMA_CIUDADES);
+    let tempPosadas = null;
+    const ciudades = [];
+    claves.forEach((k, i) => {
+      const c = CLIMA_CIUDADES[k];
+      const cur = (res[i] && res[i].current) || {};
+      const dia = (res[i] && res[i].daily) || {};
+      if (cur.temperature_2m == null) return;
+      const t = Math.round(cur.temperature_2m);
+      if (k === 'P') tempPosadas = t;
+      let txt = c.nombre + ' ' + t + ' °C';
+      if (cur.apparent_temperature != null) txt += ' (sensación ' + Math.round(cur.apparent_temperature) + ' °C)';
+      const min = dia.temperature_2m_min && dia.temperature_2m_min[0];
+      const max = dia.temperature_2m_max && dia.temperature_2m_max[0];
+      if (min != null && max != null) txt += ' · hoy ' + Math.round(min) + '/' + Math.round(max) + ' °C';
+      ciudades.push(txt);
+    });
+
+    if (tempPosadas == null) {
+      if (nota) nota.textContent = 'Open-Meteo no devolvió la temperatura ahora.';
+      if (!silencioso) showToast('El clima no devolvió datos. Cargá la temperatura a mano.', true);
+      return null;
+    }
+
+    setValor('temperatura-' + id, tempPosadas);
+
+    const curP = (res[0] && res[0].current) || {};
+    const extras = [];
+    if (curP.relative_humidity_2m != null) extras.push('humedad ' + Math.round(curP.relative_humidity_2m) + '%');
+    if (curP.wind_speed_10m != null) extras.push('viento ' + Math.round(curP.wind_speed_10m) + ' km/h');
+    const pp = res[0] && res[0].daily && res[0].daily.precipitation_probability_max && res[0].daily.precipitation_probability_max[0];
+    if (pp != null) extras.push('prob. de lluvia ' + pp + '%');
+    const hora = horaCorta(new Date());
+    ponerNotaClima(id, CLIMA_NOTA_MARCA + ', ' + hora + '): ' + ciudades.join(' · ') + (extras.length ? ' · ' + extras.join(' · ') : ''));
+    if (nota) nota.textContent = 'Posadas ' + tempPosadas + ' °C · Open-Meteo · ' + hora;
+    if (!silencioso) showToast('Clima cargado (Open-Meteo): ' + tempPosadas + ' °C en Posadas.');
+    return { ok: true, tempPosadas: tempPosadas, hora: hora };
+  } catch (e) {
+    console.error(e);
+    if (nota) {
+      nota.classList.add('err');
+      nota.textContent = 'Sin datos de Open-Meteo (¿sin conexión?). Cargá la temperatura a mano.';
+    }
+    if (!silencioso) showToast('No se pudo traer el clima (¿sin conexión?).', true);
+    return null;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = textoBoton || '↻ Clima ahora'; }
+  }
 }
 
 function fuenteTarjeta(tam, peso) {
@@ -2079,6 +2168,10 @@ function renderContent(id) {
         <div class="field">
           <label>Temperatura (°C)</label>
           <input type="number" id="temperatura-${id}" placeholder="Ej: 15">
+          <div class="mini-row">
+            <button class="btn btn-sm" id="climaBtn-${id}" onclick="traerClimaDiscurso(${id})">↻ Clima ahora</button>
+            <span class="mono-note" id="climaNota-${id}">Open-Meteo</span>
+          </div>
         </div>
       </div>
 
@@ -2094,12 +2187,12 @@ function renderContent(id) {
 
       <div class="form-grid two">
         <div class="field">
-          <label>Demora Posadas → Encarnación (min)</label>
-          <input type="number" id="tiempoPE-${id}" placeholder="Ej: 30">
+          <label>Demora Posadas → Encarnación (min u horas)</label>
+          <input type="text" id="tiempoPE-${id}" placeholder="Ej: 45 o 1 hora">
         </div>
         <div class="field">
-          <label>Demora Encarnación → Posadas (min)</label>
-          <input type="number" id="tiempoEP-${id}" placeholder="Ej: 45">
+          <label>Demora Encarnación → Posadas (min u horas)</label>
+          <input type="text" id="tiempoEP-${id}" placeholder="Ej: 30 o 1 hora 30 min">
         </div>
       </div>
 
@@ -2108,7 +2201,7 @@ function renderContent(id) {
           <button class="btn btn-sm" id="puenteBtn-${id}" onclick="traerDemorasPuente(${id})">↻ Traer demoras del puente</button>
           <a class="puente-link" href="https://puenty.com.ar/san-roque-gonzalez" target="_blank" rel="noreferrer">ver puenty.com.ar</a>
         </div>
-        <span class="mono-note puente-nota" id="puenteNota-${id}">Completa las demoras con los minutos más altos reportados hoy en cada lado del puente San Roque González.</span>
+        <span class="mono-note puente-nota" id="puenteNota-${id}">Demora que informa puenty.com.ar en este momento, tomando el tope del rango (60 en "30 a 60 min") y pasándolo a horas desde 1 hora.</span>
       </div>
 
       <div class="field">
@@ -2472,8 +2565,9 @@ async function procesarTab(id, batch) {
 }
 
 // ── DEMORAS DEL PUENTE (puenty.com.ar) ──
-// puenty publica el rango de espera de cada lado; acá tomamos el pico del día
-// (el minuto más alto de las últimas 24 h, filtrado al día de hoy en horario argentino).
+// puenty informa un rango de espera por lado ("30 a 60 min", "1 a 2 horas").
+// Usamos el tope de ese rango en el momento de la consulta (60 para "30 a 60") y,
+// de 60 en adelante, lo mostramos en horas.
 async function consultarPuente() {
   let resp = await fetch(puentePath, { headers: { Accept: 'application/json' } });
   if (resp.status === 404 && puentePath !== PUENTE_FUNC) {
@@ -2488,10 +2582,34 @@ async function consultarPuente() {
 
 function horaCorta(iso) {
   try {
-    return new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return new Date(iso).toLocaleTimeString('es-AR', {
+      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires'
+    });
   } catch (e) {
     return '';
   }
+}
+
+// Tope de cada categoría de puenty (el mismo criterio que usa la función Netlify).
+const PUENTE_TOPES = { less_10: 10, '10_30': 30, '30_60': 60, '60_120': 120, more_120: 120 };
+
+// Minutos a usar: el tope del rango informado y, si no hay categoría, la estimación.
+function minutosPuente(d) {
+  if (!d) return null;
+  const tope = d.categoria && PUENTE_TOPES[d.categoria] != null ? PUENTE_TOPES[d.categoria] : d.tope;
+  if (tope != null) return tope;
+  return d.ahora != null ? d.ahora : null;
+}
+
+// 45 -> "45"; 60 -> "1 hora"; 90 -> "1 hora 30 min"; 120 -> "2 horas".
+function demoraEnTexto(min) {
+  if (min == null) return '';
+  const m = Math.round(min);
+  if (m < 60) return String(m);
+  const h = Math.floor(m / 60);
+  const resto = m % 60;
+  const horas = h === 1 ? '1 hora' : h + ' horas';
+  return resto ? horas + ' ' + resto + ' min' : horas;
 }
 
 function describirPico(d) {
@@ -2510,6 +2628,15 @@ function describirAhora(d) {
   return 'sin dato';
 }
 
+// "30 a 60 min → tomo 1 hora (60 min)"
+function describirToma(d) {
+  const min = minutosPuente(d);
+  if (min == null) return describirAhora(d);
+  const texto = demoraEnTexto(min);
+  const conMin = /^\d+$/.test(texto) ? texto + ' min' : texto + ' (' + min + ' min)';
+  return (d.etiqueta ? d.etiqueta + ' → ' : '') + 'tomo ' + conMin;
+}
+
 function textoPuente(datos) {
   const rutas = (datos && datos.rutas) || {};
   const lineas = [];
@@ -2517,8 +2644,15 @@ function textoPuente(datos) {
     const d = rutas[k];
     if (!d) return;
     const nombre = (PUENTE_RUTAS[k] && PUENTE_RUTAS[k].nombre) || d.nombre || k;
+    lineas.push('Ahora · ' + nombre + ': ' + describirToma(d));
+  });
+  ['PE', 'EP'].forEach(k => {
+    const d = rutas[k];
+    if (!d) return;
     const pico = d.pico || d.picoReportes;
-    lineas.push('Pico de hoy · ' + nombre + ': ' + describirPico(pico) + ' · ahora ' + describirAhora(d));
+    if (!pico || pico.minutos == null) return;
+    const nombre = (PUENTE_RUTAS[k] && PUENTE_RUTAS[k].nombre) || d.nombre || k;
+    lineas.push('Pico de hoy · ' + nombre + ': ' + describirPico(pico));
   });
   if (!lineas.length) return 'Puenty no devolvió datos para hoy.';
   const hora = datos && datos.consultado ? horaCorta(datos.consultado) : '';
@@ -2526,11 +2660,11 @@ function textoPuente(datos) {
   return lineas.join('\n');
 }
 
-// Última carga de Puenty por pestaña: sirve para aclarar en el prompt que los
-// minutos cargados son el pico del día y no la demora de este momento.
+// Última carga de Puenty por pestaña: sirve para aclarar en el prompt de dónde
+// salieron las demoras y cuál era el estado del puente en ese momento.
 const puenteCargado = {};
 
-async function traerDemorasPuente(id) {
+async function traerDemorasPuente(id, silencioso, soloVacios) {
   const btn = document.getElementById('puenteBtn-' + id);
   const nota = document.getElementById('puenteNota-' + id);
   const textoBoton = btn ? btn.textContent : '';
@@ -2551,11 +2685,12 @@ async function traerDemorasPuente(id) {
     ['PE', 'EP'].forEach(k => {
       const d = rutas[k];
       if (!d) return;
-      const pico = d.pico || d.picoReportes;
-      const minutos = pico && pico.minutos != null ? pico.minutos : d.ahora;
-      if (minutos != null) {
-        setValor('tiempo' + k + '-' + id, minutos);
-        valores[k] = minutos;
+      const campo = document.getElementById('tiempo' + k + '-' + id);
+      if (soloVacios && campo && campo.value.trim()) return;
+      const minutos = minutosPuente(d);
+      if (minutos != null && campo) {
+        campo.value = demoraEnTexto(minutos);
+        valores[k] = campo.value;
         cargados++;
       }
     });
@@ -2566,11 +2701,19 @@ async function traerDemorasPuente(id) {
       .map(describirAhora)
       .filter(t => t && t !== 'sin dato')
       .join(' / ');
-    puenteCargado[id] = { valores: valores, ahora: ahoraTxt };
+    const picosTxt = ['PE', 'EP']
+      .map(k => (rutas[k] && (rutas[k].pico || rutas[k].picoReportes)) || null)
+      .filter(p => p && p.minutos != null)
+      .map(p => p.minutos + ' min')
+      .join(' y ');
+    const hora = datos.consultado ? horaCorta(datos.consultado) : '';
+    puenteCargado[id] = { valores: valores, ahora: ahoraTxt, picos: picosTxt, hora: hora };
 
     if (nota) nota.textContent = textoPuente(datos);
-    if (cargados) showToast('Demoras cargadas desde Puenty: minutos más altos de hoy en cada lado.');
-    else showToast('Puenty no tiene demoras reportadas hoy. Cargalas a mano.', true);
+    if (!silencioso) {
+      if (cargados) showToast('Demoras cargadas desde Puenty: lo que informa ahora cada lado del puente.');
+      else showToast('Puenty no tiene demoras informadas ahora. Cargalas a mano.', true);
+    }
     return datos;
   } catch (e) {
     delete puenteCargado[id];
@@ -2579,11 +2722,52 @@ async function traerDemorasPuente(id) {
       nota.classList.add('err');
       nota.textContent = 'No se pudo consultar puenty.com.ar (' + (e.message || 'error') + ').\nAbrilo a mano: puenty.com.ar/san-roque-gonzalez';
     }
-    showToast('No se pudo traer las demoras del puente (¿sin conexión?).', true);
+    if (!silencioso) showToast('No se pudo traer las demoras del puente (¿sin conexión?).', true);
     return null;
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = textoBoton || '↻ Traer demoras del puente'; }
   }
+}
+
+// ── AUTOCARGA AL ABRIR LA SECCIÓN DISCURSO ──
+// Apenas se abre la pestaña se completan la temperatura (Open-Meteo) y las demoras
+// (puenty). No pisa lo que el usuario ya escribió y no repite la consulta antes de 5 min.
+const discursoAuto = {}; // id -> { ts, enCurso }
+const AUTO_DISCURSO_MS = 5 * 60 * 1000;
+
+function autocompletarDiscurso(id) {
+  // Diferimos con setTimeout: si la pestaña se está restaurando, primero terminan de
+  // llenarse los campos y así no se consulta de más ni se pisan datos guardados.
+  setTimeout(async () => {
+    if (tabMode[id] !== 'discurso') return;
+    const st = discursoAuto[id] || {};
+    if (st.enCurso) return;
+    const temp = document.getElementById('temperatura-' + id);
+    const pe = document.getElementById('tiempoPE-' + id);
+    const ep = document.getElementById('tiempoEP-' + id);
+    if (!temp || !pe || !ep) return;
+    const faltaClima = !temp.value.trim();
+    const faltaPuente = !pe.value.trim() || !ep.value.trim();
+    if (!faltaClima && !faltaPuente) return;
+    if (st.ts && Date.now() - st.ts < AUTO_DISCURSO_MS) return;
+
+    discursoAuto[id] = { ts: Date.now(), enCurso: true };
+    try {
+      const res = await Promise.allSettled([
+        faltaClima ? traerClimaDiscurso(id, true) : null,
+        faltaPuente ? traerDemorasPuente(id, true, true) : null
+      ]);
+      const hechos = [];
+      if (res[0] && res[0].value) hechos.push('clima');
+      if (res[1] && res[1].value) hechos.push('demoras del puente');
+      if (hechos.length) showToast('Listo al abrir la sección: ' + hechos.join(' y ') + '.');
+      else showToast('No se pudieron cargar los datos solos; revisá las notas de cada bloque.', true);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      if (discursoAuto[id]) discursoAuto[id].enCurso = false;
+    }
+  }, 0);
 }
 
 function armarContextoDiscurso(id) {
@@ -2602,16 +2786,23 @@ function armarContextoDiscurso(id) {
   if (fecha) lineas.push(`Fecha: ${fecha}`);
   if (temp) lineas.push(`Temperatura: ${temp} °C`);
   lineas.push(`Transporte: ${normal ? 'funciona con normalidad' : (problemas || 'con problemas, sin detalle')}`);
-  lineas.push(`Demora en el puente Posadas → Encarnación: ${pe || 'sin dato'}${pe ? ' minutos' : ''}`);
-  lineas.push(`Demora en el puente Encarnación → Posadas: ${ep || 'sin dato'}${ep ? ' minutos' : ''}`);
-  // Si las demoras salieron de Puenty y no se tocaron a mano, aclaramos que son el pico del día.
+  const sufijo = v => (/^\d+$/.test(v) ? ' minutos' : '');
+  lineas.push(`Demora en el puente Posadas → Encarnación: ${pe || 'sin dato'}${pe ? sufijo(pe) : ''}`);
+  lineas.push(`Demora en el puente Encarnación → Posadas: ${ep || 'sin dato'}${ep ? sufijo(ep) : ''}`);
+  // Si ambas demoras salieron de Puenty y no se tocaron a mano, aclaramos de dónde salen.
   const pc = puenteCargado[id];
-  if (pc && pc.ahora && Object.keys(pc.valores).length) {
+  if (pc && pc.valores.PE && pc.valores.EP) {
     const coincide = Object.keys(pc.valores).every(k => {
       const el = document.getElementById('tiempo' + k + '-' + id);
       return !!el && String(pc.valores[k]) === (el.value || '').trim();
     });
-    if (coincide) lineas.push(`Fuente de las demoras: puenty.com.ar (minutos más altos de hoy; ahora ${pc.ahora})`);
+    if (coincide) {
+      const extra = [];
+      if (pc.hora) extra.push('dato de ahora a las ' + pc.hora);
+      if (pc.ahora) extra.push('puenty informa ' + pc.ahora);
+      if (pc.picos) extra.push('pico de hoy ' + pc.picos);
+      lineas.push('Fuente de las demoras: puenty.com.ar' + (extra.length ? ' (' + extra.join('; ') + ')' : ''));
+    }
   }
   lineas.push(`Efemérides: ${efem ? 'incluir al menos dos efemérides importantes del día' : 'no incluir'}`);
   if (notas) lineas.push(`Notas adicionales: ${notas}`);

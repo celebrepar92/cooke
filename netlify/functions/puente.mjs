@@ -24,6 +24,16 @@ const CATEGORIAS = {
   more_120: 'Más de 2 horas'
 };
 
+// Tope de cada rango: si puenty dice "30 a 60 min" el dato que usamos es 60.
+// more_120 no tiene techo; tomamos 2 horas como piso conservador.
+const TOPES = {
+  less_10: 10,
+  '10_30': 30,
+  '30_60': 60,
+  '60_120': 120,
+  more_120: 120
+};
+
 const TZ = 'America/Argentina/Buenos_Aires';
 const FECHA_LOCAL = new Intl.DateTimeFormat('en-CA', {
   timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'
@@ -91,6 +101,7 @@ function resumirRuta(estado, timeline, clave) {
 
   const est = estado || {};
   const minutosAhora = typeof est.estimatedMinutes === 'number' ? Math.round(est.estimatedMinutes) : null;
+  const tope = TOPES[est.category] != null ? TOPES[est.category] : minutosAhora;
 
   return {
     clave: clave,
@@ -99,6 +110,7 @@ function resumirRuta(estado, timeline, clave) {
     categoria: est.category || null,
     etiqueta: CATEGORIAS[est.category] || null,
     ahora: minutosAhora,
+    tope: tope,
     origenAhora: est.source || null,
     pico: picoDe(puntos),
     picoReportes: picoDe(puntos.filter(p => p && p.source === 'reports')),
