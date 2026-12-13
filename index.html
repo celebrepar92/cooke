@@ -325,6 +325,11 @@
     white-space: nowrap;
   }
 
+  .prompt-tabs {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+    padding: 10px 12px 0;
+  }
+
   .prompt-editor {
     display: none; margin-bottom: 16px; overflow: hidden;
     background: var(--surface-2); border: 1px solid var(--line);
@@ -496,6 +501,11 @@
   }
   .head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .result-section-body { padding: 12px 14px; }
+  .result-subhead {
+    margin: 16px 0 10px; padding-top: 12px; border-top: 1px solid var(--line);
+    font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .16em;
+    color: var(--lime);
+  }
 
   .titulos-list { list-style: none; }
   .titulos-list li {
@@ -738,8 +748,7 @@
       <button class="doc-new" id="addTabBtn" onclick="toggleAddMenu(event)" title="Nueva pestaña">＋</button>
       <div class="add-menu" id="addMenu" hidden>
         <button type="button" onclick="addTab('transcripcion')"><span class="doc-icon">T</span> Transcripción</button>
-        <button type="button" onclick="addTab('discurso')"><span class="doc-icon">D</span> Discurso</button>
-        <button type="button" onclick="addTab('reporte')"><span class="doc-icon">R</span> Reporte</button>
+        <button type="button" onclick="addTab('discurso')"><span class="doc-icon">D</span> Discurso + nota</button>
       </div>
     </div>
     <button class="btn btn-ghost" onclick="document.getElementById('fileImport').click()" title="Importar JSON">↑</button>
@@ -762,6 +771,10 @@
     </div>
 
     <div class="prompt-editor" id="promptEditor">
+      <div class="prompt-tabs" id="promptTabs" style="display:none">
+        <button type="button" class="mode-btn on" data-prompt="discurso" aria-pressed="true" onclick="mostrarPromptModo('discurso')">Discurso</button>
+        <button type="button" class="mode-btn" data-prompt="reporte" aria-pressed="false" onclick="mostrarPromptModo('reporte')">Nota periodística</button>
+      </div>
       <textarea id="systemPromptText" rows="16" spellcheck="false" oninput="onPromptInput()"></textarea>
       <div class="prompt-editor-foot">
         <span class="mono-note">El texto editado se usa solo en esta sesión, para el modo elegido.</span>
@@ -884,7 +897,7 @@ REGLAS ESTRICTAS:
 // ── PROMPT: REPORTE DE FRONTERA ──
 const DEFAULT_PROMPT_REPORTE = `Rol: Sos un periodista de fronteraactiva.com, el portal de la frontera entre Posadas (Misiones, Argentina) y Encarnación (Paraguay). Escribís notas informativas sobre el estado de la frontera.
 
-TAREA: A partir de la información base que te paso (datos, declaraciones, cifras, testimonios y fuentes), redactar una nota periodística completa sobre el estado de la frontera Posadas–Encarnación hoy.
+TAREA: A partir de la información base y de los datos operativos del puente que te paso (datos, declaraciones, cifras, testimonios y fuentes), redactar una nota periodística completa sobre el estado de la frontera Posadas–Encarnación hoy.
 
 REGLAS:
 1. Usá SOLO la información del texto del usuario. No inventes datos, cifras, nombres ni citas.
@@ -928,15 +941,15 @@ Respondé ÚNICAMENTE con JSON puro, sin bloques de código ni markdown:
 {"titulos_posibles": ["título 1", "título 2", "título 3", "título 4", "título 5"]}`;
 
 // ── ESTADO ──
-const MODE_LABELS = { transcripcion: 'Transcripción', discurso: 'Discurso', reporte: 'Reporte' };
-const MODE_ICONS = { transcripcion: 'T', discurso: 'D', reporte: 'R' };
+const MODE_LABELS = { transcripcion: 'Transcripción', discurso: 'Discurso', reporte: 'Nota periodística' };
+const MODE_ICONS = { transcripcion: 'T', discurso: 'D', reporte: 'N' };
 
 let tabs = [];
 let activeTabId = null;
 let tabCounter = 0;
-let results = {};        // id -> { modo, json? | texto?, timestamp }
+let results = {};        // id -> { modo, texto?, json?, aviso?, timestamp }
 let tabStatus = {};      // id -> idle | busy | done | error
-let tabMode = {};        // id -> 'transcripcion' | 'discurso' | 'reporte'
+let tabMode = {};        // id -> 'transcripcion' | 'discurso'
 let tabName = {};        // id -> nombre visible en la barra de pestañas
 let tabVideo = {};       // id -> { type, url, objectUrl, speed }
 let tabUI = {};          // id -> { editTitles, regenOpen, regenHint }
@@ -1254,12 +1267,24 @@ function syncPromptLabel(modo) {
   const label = document.getElementById('promptModeLabel');
   if (label) label.textContent = MODE_LABELS[modo] || MODE_LABELS.transcripcion;
 }
+// Sub-pestañas del editor: en Discurso se editan los dos prompts que se usan.
+function syncPromptTabs(modo) {
+  const wrap = document.getElementById('promptTabs');
+  if (!wrap) return;
+  wrap.style.display = (modo === 'discurso' || modo === 'reporte') ? 'flex' : 'none';
+  wrap.querySelectorAll('.mode-btn').forEach(b => {
+    const on = b.dataset.prompt === modo;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
 function mostrarPromptModo(modo) {
   const ta = document.getElementById('systemPromptText');
   if (ta) promptCache[promptEditing] = ta.value;
   promptEditing = MODE_LABELS[modo] ? modo : 'transcripcion';
   if (ta) ta.value = promptCache[promptEditing] || defaultPromptFor(promptEditing);
-  syncPromptLabel(promptEditing);
+  syncPromptLabel(promptEditing === 'reporte' ? 'discurso' : promptEditing);
+  syncPromptTabs(promptEditing);
 }
 function togglePrompt() {
   const open = document.getElementById('promptEditor').classList.toggle('open');
@@ -1284,12 +1309,11 @@ function getPromptFor(mode) {
 // ── PESTAÑAS ──
 function nombreInicial(id, modo) {
   if (modo === 'discurso') return 'Discurso ' + id;
-  if (modo === 'reporte') return 'Reporte ' + id;
   return 'Transcripción ' + id;
 }
 
 function addTab(modo) {
-  modo = (modo === 'discurso' || modo === 'reporte') ? modo : 'transcripcion';
+  modo = (modo === 'discurso') ? modo : 'transcripcion';
   tabCounter++;
   const id = tabCounter;
   tabs.push(id);
@@ -1374,8 +1398,6 @@ function actualizarNombreTab(id) {
   if (modo === 'discurso') {
     src = (document.getElementById('fecha-' + id)?.value || '').trim();
     automatico = fechaHoyAR();
-  } else if (modo === 'reporte') {
-    src = (document.getElementById('reporte-' + id)?.value || '').trim();
   } else {
     src = (document.getElementById('context-' + id)?.value || '').trim();
   }
@@ -1395,7 +1417,7 @@ function actualizarNombreTab(id) {
 function setTabMode(id, modo) {
   const modoPrevio = tabMode[id];
   tabMode[id] = modo;
-  ['transcripcion', 'discurso', 'reporte'].forEach(m => {
+  ['transcripcion', 'discurso'].forEach(m => {
     const el = document.getElementById('modo-' + m + '-' + id);
     if (el) el.style.display = (m === modo) ? '' : 'none';
   });
@@ -2102,8 +2124,7 @@ function renderContent(id) {
       <span class="tab-type-lbl">Tipo</span>
       <div class="mode-switch" role="group" aria-label="Tipo de documento">
         <button type="button" class="mode-btn on" data-mode="transcripcion" aria-pressed="true" onclick="setTabMode(${id}, 'transcripcion')">Transcripción</button>
-        <button type="button" class="mode-btn" data-mode="discurso" aria-pressed="false" onclick="setTabMode(${id}, 'discurso')">Discurso</button>
-        <button type="button" class="mode-btn" data-mode="reporte" aria-pressed="false" onclick="setTabMode(${id}, 'reporte')">Reporte</button>
+        <button type="button" class="mode-btn" data-mode="discurso" aria-pressed="false" onclick="setTabMode(${id}, 'discurso')">Discurso + nota</button>
       </div>
     </div>
 
@@ -2215,24 +2236,18 @@ function renderContent(id) {
         <textarea id="notas-${id}" rows="3" placeholder="Ej: muchas personas pasando por el puente por ser fin de semana largo…"></textarea>
       </div>
 
-      <div class="actions-bar">
-        <button class="btn btn-primary" onclick="procesarTab(${id})">▶ Generar discurso</button>
-      </div>
-    </div>
-
-    <!-- MODO REPORTE -->
-    <div id="modo-reporte-${id}" style="display:none">
       <div class="field">
-        <label>Información base — datos, declaraciones, cifras, fuentes</label>
-        <textarea id="reporte-${id}" rows="14" placeholder="Pegá acá toda la información sobre el estado de la frontera Posadas–Encarnación: qué pasó, quién dijo qué, cifras, horarios, fuentes…" oninput="actualizarNombreTab(${id})"></textarea>
+        <label>Información base para la nota — datos, declaraciones, cifras, fuentes (opcional)</label>
+        <textarea id="infobase-${id}" rows="9" placeholder="Pegá acá toda la información sobre el estado de la frontera Posadas–Encarnación: qué pasó, quién dijo qué, cifras, horarios, fuentes…" oninput="actualizarNombreTab(${id})"></textarea>
+        <span class="mono-note">Con estos datos se redacta también la nota periodística. Si queda vacío, la nota se arma solo con los datos del discurso.</span>
       </div>
 
       <div class="actions-bar">
-        <button class="btn btn-primary" onclick="procesarTab(${id})">▶ Generar nota</button>
+        <button class="btn btn-primary" onclick="procesarTab(${id})">▶ Generar discurso y nota</button>
       </div>
 
       <button class="video-toggle" id="climaToggle-${id}" onclick="toggleClimaPanel(${id})">
-        <span class="arrow">›</span> Imagen del clima de la jornada
+        <span class="arrow">›</span> Imagen del clima de la jornada (para redes)
       </button>
       <div class="video-panel" id="climaPanel-${id}">
         <div class="clima-grid">
@@ -2515,17 +2530,17 @@ async function procesarTodas() {
 async function procesarTab(id, batch) {
   if (tabStatus[id] === 'busy') return;
   const modo = tabMode[id] || 'transcripcion';
-  let systemPrompt, userContent;
+  let systemPrompt, userContent, promptNota = '', baseNota = '';
 
   if (modo === 'discurso') {
     systemPrompt = getPromptFor('discurso');
+    promptNota = getPromptFor('reporte');
     userContent = armarContextoDiscurso(id);
-    if (!userContent) { showToast('Completá al menos la fecha y la temperatura.', true); return; }
-  } else if (modo === 'reporte') {
-    const info = (document.getElementById('reporte-' + id).value || '').trim();
-    if (!info) { showToast('Falta la información base del reporte.', true); return; }
-    systemPrompt = getPromptFor('reporte');
-    userContent = `INFORMACIÓN BASE DEL REPORTE (frontera Posadas–Encarnación):\n\n${info}`;
+    baseNota = (document.getElementById('infobase-' + id)?.value || '').trim();
+    if (!userContent && !baseNota) {
+      showToast('Completá la fecha y la temperatura, o pegá la información base para la nota.', true);
+      return;
+    }
   } else {
     const transcripcion = document.getElementById('transcripcion-' + id).value.trim();
     const contexto = document.getElementById('context-' + id).value.trim();
@@ -2537,15 +2552,30 @@ async function procesarTab(id, batch) {
   setTabStatus(id, 'busy');
   const cont = document.getElementById('resultado-' + id);
   cont.style.display = 'block';
-  cont.innerHTML = `<div class="working"><span class="spinner-dark"></span> Generando ${modo === 'discurso' ? 'discurso' : 'nota'}…</div>`;
+  cont.innerHTML = `<div class="working"><span class="spinner-dark"></span> Generando ${modo === 'discurso' ? 'discurso y nota' : 'nota'}…</div>`;
   setActiveTab(id);
 
   try {
-    const texto = await callDeepSeek(systemPrompt, userContent, modo !== 'discurso');
-
     if (modo === 'discurso') {
-      results[id] = { modo: 'discurso', texto, timestamp: Date.now() };
+      // Un solo envío de datos, dos salidas: el discurso para leer al aire y la nota
+      // periodística (títulos, bajada, etiquetas y cuerpo) con la misma información.
+      const informe = baseNota ? `INFORMACIÓN BASE DEL REPORTE (frontera Posadas–Encarnación):\n\n${baseNota}` : '';
+      const contextoNota = [informe, userContent].filter(Boolean).join('\n\n');
+      const [resDiscurso, resNota] = await Promise.allSettled([
+        userContent ? callDeepSeek(systemPrompt, userContent, false) : Promise.resolve(''),
+        callDeepSeek(promptNota, contextoNota, true)
+      ]);
+      const texto = resDiscurso.status === 'fulfilled' ? resDiscurso.value : '';
+      const respuestaNota = resNota.status === 'fulfilled' ? resNota.value : '';
+      const json = respuestaNota ? parseJSONSeguro(respuestaNota) : null;
+      const avisos = [];
+      if (resDiscurso.status === 'rejected') avisos.push('discurso: ' + (resDiscurso.reason?.message || resDiscurso.reason));
+      if (resNota.status === 'rejected') avisos.push('nota: ' + (resNota.reason?.message || resNota.reason));
+      else if (!json) avisos.push('la nota no devolvió JSON válido; volvé a generar la pestaña.');
+      if (!texto && !json) throw new Error(avisos.join(' · ') || 'No se pudo generar el discurso ni la nota.');
+      results[id] = { modo: 'discurso', texto, json, aviso: avisos.join(' · '), timestamp: Date.now() };
     } else {
+      const texto = await callDeepSeek(systemPrompt, userContent, true);
       const json = parseJSONSeguro(texto);
       if (!json) throw new Error('La respuesta no es JSON válido.');
       results[id] = { modo: modo, json, timestamp: Date.now() };
@@ -2556,7 +2586,11 @@ async function procesarTab(id, batch) {
     renderResultado(id);
     setTabStatus(id, 'done');
     updateStatus();
-    if (!batch) showToast('Listo.');
+    if (!batch) {
+      if (results[id].aviso) showToast('Listo, con avisos: revisá el resultado.', true);
+      else if (modo === 'discurso') showToast(results[id].texto ? 'Discurso y nota listos.' : 'Nota lista.');
+      else showToast('Listo.');
+    }
   } catch (err) {
     console.error(err);
     setTabStatus(id, 'error');
@@ -2983,11 +3017,18 @@ function horaCorta(ts) {
 }
 
 function plantillaDiscurso(id, r) {
+  const tieneNota = !!r.json;
+  const etiqueta = (r.texto && tieneNota) ? 'Discurso y nota generados'
+    : r.texto ? 'Discurso generado'
+    : tieneNota ? 'Nota generada'
+    : 'Sin resultados';
   return `
     <div class="result-head">
-      <span>✓ Discurso generado</span>
+      <span>✓ ${etiqueta}</span>
       <span class="mono-note">${horaCorta(r.timestamp)} AR</span>
     </div>
+    ${r.aviso ? `<div class="error-box" style="margin-bottom:10px">${escapeHtml(r.aviso)}</div>` : ''}
+    ${r.texto ? `
     <div class="result-section">
       <div class="result-section-head">
         <span>Texto para leer al aire</span>
@@ -2998,22 +3039,31 @@ function plantillaDiscurso(id, r) {
       <div class="result-section-body">
         <textarea class="result-plain" id="discurso-texto-${id}" rows="12" spellcheck="false">${escapeHtml(r.texto)}</textarea>
       </div>
-    </div>
+    </div>` : `<div class="mono-note" style="margin-bottom:10px">Sin discurso: completá la fecha y la temperatura y volvé a generar.</div>`}
+    ${tieneNota ? `<div class="result-subhead">Nota periodística</div>${seccionesNota(id)}` : ''}
   `;
 }
 
 function plantillaTranscripcion(id, r) {
+  return `
+    <div class="result-head">
+      <span>✓ Nota generada</span>
+      <span class="mono-note">${horaCorta(r.timestamp)} AR</span>
+    </div>
+    ${seccionesNota(id)}
+  `;
+}
+
+// Secciones de la nota periodística: títulos, bajada, etiquetas y cuerpo.
+// Las comparten la transcripción y el discurso (que ahora también arma la nota).
+function seccionesNota(id) {
+  const r = results[id] || {};
   const j = r.json || {};
   const titulos = Array.isArray(j.titulos_posibles) ? j.titulos_posibles : [];
   const etiquetas = Array.isArray(j.etiquetas) ? j.etiquetas : [];
   const ui = tabUI[id] || { editTitles: false, regenOpen: false, regenHint: '' };
 
   return `
-    <div class="result-head">
-      <span>✓ Nota generada</span>
-      <span class="mono-note">${horaCorta(r.timestamp)} AR</span>
-    </div>
-
     <div class="result-section">
       <div class="result-section-head">
         <span>Títulos (${titulos.length})</span>
@@ -3278,6 +3328,7 @@ function datosTab(id) {
   const modo = tabMode[id] || 'transcripcion';
   const d = { id, modo, nombre: tabName[id] || document.getElementById('tabname-' + id)?.textContent || '', resultado: results[id] || null };
   if (modo === 'discurso') {
+    const v = (suffix) => document.getElementById('clima' + suffix + '-' + id)?.value || '';
     d.discurso = {
       fecha: document.getElementById('fecha-' + id).value,
       temperatura: document.getElementById('temperatura-' + id).value,
@@ -3286,17 +3337,14 @@ function datosTab(id) {
       tiempoPE: document.getElementById('tiempoPE-' + id).value,
       tiempoEP: document.getElementById('tiempoEP-' + id).value,
       efemerides: document.getElementById('efemerides-' + id).checked,
-      notas: document.getElementById('notas-' + id).value
+      notas: document.getElementById('notas-' + id).value,
+      infobase: document.getElementById('infobase-' + id)?.value || ''
     };
-  } else if (modo === 'reporte') {
-    const v = (suffix) => document.getElementById('clima' + suffix + '-' + id)?.value || '';
-    d.reporte = {
-      texto: document.getElementById('reporte-' + id).value,
-      clima: {
-        tempP: v('TempP'), minP: v('MinP'), maxP: v('MaxP'), condP: v('CondP'), emojiP: v('EmojiP'),
-        tempE: v('TempE'), minE: v('MinE'), maxE: v('MaxE'), condE: v('CondE'), emojiE: v('EmojiE'),
-        detalle: v('Detalle'), fondo: v('Fondo'), acento: v('Acento'), formato: v('Formato')
-      }
+    // Tarjeta de clima para redes (comparte pestaña con el discurso).
+    d.climaTarjeta = {
+      tempP: v('TempP'), minP: v('MinP'), maxP: v('MaxP'), condP: v('CondP'), emojiP: v('EmojiP'),
+      tempE: v('TempE'), minE: v('MinE'), maxE: v('MaxE'), condE: v('CondE'), emojiE: v('EmojiE'),
+      detalle: v('Detalle'), fondo: v('Fondo'), acento: v('Acento'), formato: v('Formato')
     };
   } else {
     d.contexto = document.getElementById('context-' + id).value;
@@ -3351,9 +3399,8 @@ function importarJSON(ev) {
     lista.forEach(d => {
       addTab();
       const id = tabs[tabs.length - 1];
-      // Compatibilidad con exportaciones viejas (solo texto)
-      const modo = (d.modo === 'discurso' || d.discurso) ? 'discurso'
-        : (d.modo === 'reporte' || d.reporte) ? 'reporte'
+      // Compatibilidad: el viejo modo "Reporte" ahora se fusiona con Discurso.
+      const modo = (d.modo === 'discurso' || d.discurso || d.modo === 'reporte' || d.reporte) ? 'discurso'
         : 'transcripcion';
       setTabMode(id, modo);
       tabName[id] = d.nombre || nombreInicial(id, modo);
@@ -3371,22 +3418,26 @@ function importarJSON(ev) {
         if (dis.tiempoEP != null) document.getElementById('tiempoEP-' + id).value = dis.tiempoEP;
         if (dis.efemerides === false) document.getElementById('efemerides-' + id).checked = false;
         if (dis.notas) document.getElementById('notas-' + id).value = dis.notas;
-      } else if (modo === 'reporte') {
-        const rep = d.reporte || {};
-        const cli = rep.clima || {};
-        if (rep.texto) document.getElementById('reporte-' + id).value = rep.texto;
-        const map = {
-          TempP: 'tempP', MinP: 'minP', MaxP: 'maxP', CondP: 'condP', EmojiP: 'emojiP',
-          TempE: 'tempE', MinE: 'minE', MaxE: 'maxE', CondE: 'condE', EmojiE: 'emojiE',
-          Detalle: 'detalle', Fondo: 'fondo', Acento: 'acento', Formato: 'formato'
-        };
-        Object.keys(map).forEach(k => {
-          const val = cli[map[k]];
-          if (val != null && val !== '') setValor('clima' + k + '-' + id, val);
-        });
-        if (cli.formato) cambiarFormatoClima(id);
-        // Sincroniza el selector de paleta con los colores restaurados.
-        if (cli.fondo || cli.acento) cambiarColorClima(id);
+        // La información base de las exportaciones viejas estaba en d.reporte.texto.
+        const base = (dis.infobase != null && dis.infobase !== '') ? dis.infobase
+          : ((d.reporte && d.reporte.texto) || d.infobase || '');
+        if (base) document.getElementById('infobase-' + id).value = base;
+
+        const cli = d.climaTarjeta || (d.reporte && d.reporte.clima) || d.clima;
+        if (cli) {
+          const map = {
+            TempP: 'tempP', MinP: 'minP', MaxP: 'maxP', CondP: 'condP', EmojiP: 'emojiP',
+            TempE: 'tempE', MinE: 'minE', MaxE: 'maxE', CondE: 'condE', EmojiE: 'emojiE',
+            Detalle: 'detalle', Fondo: 'fondo', Acento: 'acento', Formato: 'formato'
+          };
+          Object.keys(map).forEach(k => {
+            const val = cli[map[k]];
+            if (val != null && val !== '') setValor('clima' + k + '-' + id, val);
+          });
+          if (cli.formato) cambiarFormatoClima(id);
+          // Sincroniza el selector de paleta con los colores restaurados.
+          if (cli.fondo || cli.acento) cambiarColorClima(id);
+        }
       } else {
         if (d.contexto) document.getElementById('context-' + id).value = d.contexto;
         if (d.transcripcion) document.getElementById('transcripcion-' + id).value = d.transcripcion;
@@ -3399,7 +3450,10 @@ function importarJSON(ev) {
       }
 
       if (d.resultado) {
-        results[id] = d.resultado;
+        // Las notas viejas del modo Reporte pasan a ser la nota del discurso.
+        results[id] = d.resultado.modo === 'reporte'
+          ? { modo: 'discurso', texto: '', json: d.resultado.json, timestamp: d.resultado.timestamp }
+          : d.resultado;
         renderResultado(id);
         setTabStatus(id, 'done');
       }
